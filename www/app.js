@@ -1239,7 +1239,7 @@ function dialogoPDF() {
     if (!r) return;
     toast('Generando informe…', { duracion: 2000 });
     try {
-      await generarPDF(r.desde, r.hasta);
+      abrirVistaPrevia(await generarPDF(r.desde, r.hasta));
     } catch (e) {
       console.error(e);
       toast('No se ha podido generar el PDF.', { aviso: true });
@@ -1416,9 +1416,91 @@ async function generarPDF(desde, hasta) {
     doc.text(`Página ${p} de ${total}`, PW - M, PH - 8, { align: 'right' });
   }
 
-  const nombre = `tension_${isoDia(desde)}_a_${isoDia(hasta)}.pdf`;
-  const b64 = doc.output('datauristring').split('base64,')[1];
-  await guardarYCompartir(nombre, b64, { base64: true, mime: 'application/pdf', titulo: 'Informe de tensión arterial' });
+  return {
+    nombre: `tension_${isoDia(desde)}_a_${isoDia(hasta)}.pdf`,
+    b64: doc.output('datauristring').split('base64,')[1],
+    bytes: new Uint8Array(doc.output('arraybuffer')),
+    paginas: total
+  };
+}
+
+/* ---------------------------------------------------------------------
+   Vista previa del informe (pdf.js, cargado solo cuando hace falta)
+   --------------------------------------------------------------------- */
+let _pdfjs = null;
+function cargarPdfjs() {
+  if (!_pdfjs) {
+    // Ruta relativa a un archivo local (no es un especificador npm)
+    _pdfjs = import('./vendor/pdfjs/pdf.min.js').then(m => {
+      m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.js', document.baseURI).href;
+      return m;
+    }).catch(e => { _pdfjs = null; throw e; });
+  }
+  return _pdfjs;
+}
+
+function abrirVistaPrevia(informe) {
+  const vista = crearVista('Vista previa del informe');
+  const cuerpo = vista.cuerpo;
+  cuerpo.classList.add('previa');
+  cuerpo.innerHTML = `
+    <p class="previa-info">${esc(informe.nombre)} · ${informe.paginas} ${informe.paginas === 1 ? 'página' : 'páginas'}</p>
+    <div class="previa-paginas"><p class="vacio">Cargando vista previa…</p></div>`;
+  const barra = el('div', 'barra-acciones');
+  barra.innerHTML = `
+    <button type="button" class="btn secundario" id="previa-cerrar">Cerrar</button>
+    <button type="button" class="btn primario" id="previa-compartir">Compartir</button>`;
+  vista.el.appendChild(barra);
+
+  $('#previa-cerrar', barra).addEventListener('click', () => vista.cerrar());
+  $('#previa-compartir', barra).addEventListener('click', async () => {
+    try {
+      await guardarYCompartir(informe.nombre, informe.b64, { base64: true, mime: 'application/pdf', titulo: 'Informe de tensión arterial' });
+    } catch (e) {
+      console.error(e);
+      toast('No se ha podido compartir el PDF.', { aviso: true });
+    }
+  });
+
+  pintarPaginasPDF(informe, $('.previa-paginas', cuerpo)).catch(e => {
+    console.error(e);
+    $('.previa-paginas', cuerpo).innerHTML =
+      '<p class="vacio">No se ha podido mostrar la vista previa en este dispositivo. Puedes compartir el informe igualmente.</p>';
+  });
+}
+
+async function pintarPaginasPDF(informe, cont) {
+  const pdfjs = await cargarPdfjs();
+  const pdf = await pdfjs.getDocument({
+    data: informe.bytes.slice(), // copia: pdf.js transfiere el búfer al worker
+    standardFontDataUrl: new URL('vendor/pdfjs/standard_fonts/', document.baseURI).href
+  }).promise;
+  cont.innerHTML = '';
+  const anchoCss = Math.max(260, cont.clientWidth || 340);
+  // Resolución extra para que la tabla se lea bien al ampliar con dos dedos
+  const nitidez = Math.min(4, (window.devicePixelRatio || 1) * 1.5);
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if (!cont.isConnected) break; // se cerró la vista
+    const pagina = await pdf.getPage(n);
+    const escala = anchoCss / pagina.getViewport({ scale: 1 }).width;
+    const vp = pagina.getViewport({ scale: escala });
+    const canvas = document.createElement('canvas');
+    canvas.className = 'pagina-pdf';
+    canvas.width = Math.floor(vp.width * nitidez);
+    canvas.height = Math.floor(vp.height * nitidez);
+    canvas.style.width = Math.floor(vp.width) + 'px';
+    canvas.style.height = Math.floor(vp.height) + 'px';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', `Página ${n} de ${pdf.numPages} del informe`);
+    cont.appendChild(canvas);
+    await pagina.render({
+      canvas,
+      canvasContext: canvas.getContext('2d'),
+      viewport: vp,
+      transform: [nitidez, 0, 0, nitidez, 0, 0]
+    }).promise;
+  }
+  pdf.destroy();
 }
 
 /* ---------------------------------------------------------------------

@@ -258,6 +258,19 @@ table.tabla { width: 100%; border-collapse: collapse; background: var(--superfic
 .serie-paso { font-size: 15px; color: var(--texto-2); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
 .serie-lecturas { margin: 18px 0; }
 
+/* Vista previa del PDF */
+.vista-cuerpo.previa { background: var(--superficie-2); padding: 12px; }
+.previa-info { text-align: center; font-size: 13px; color: var(--texto-2); margin: 0 0 10px; word-break: break-all; }
+.pagina-pdf {
+  display: block; margin: 0 auto 12px; background: #fff; border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); max-width: 100%;
+}
+.barra-acciones {
+  flex: none; display: flex; gap: 10px; padding: 10px 16px;
+  background: var(--superficie); border-top: 1px solid var(--borde);
+}
+.barra-acciones .btn { margin: 0; }
+
 /* ---------- Modales ---------- */
 .modal-fondo {
   position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5);

@@ -1,7 +1,7 @@
 /* Service worker de Mi Tensión (solo versión web/PWA; en la app Android no se registra).
    Estrategia: precarga de todos los archivos y "primero caché" => funciona sin conexión.
    Al cambiar cualquier archivo de www/, sube VERSION para que los móviles se actualicen. */
-const VERSION = 'mitension-v1.0.0';
+const VERSION = 'mitension-v1.1.0';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -9,6 +9,12 @@ const ARCHIVOS = [
   './app.js',
   './manifest.webmanifest',
   './vendor/jspdf.umd.min.js',
+  './vendor/pdfjs/pdf.min.js',
+  './vendor/pdfjs/pdf.worker.min.js',
+  './vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf',
+  './vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf',
+  './vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf',
+  './vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/maskable-512.png',
