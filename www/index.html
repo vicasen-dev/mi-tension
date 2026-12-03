@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14171c" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Registro de tensión arterial. Los datos se guardan solo en este dispositivo.">
+  <title>Mi Tensión</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mi Tensión">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="cabecera">
+    <h1 id="titulo">Mi Tensión</h1>
+    <button id="btn-ajustes" class="icono-btn" aria-label="Ajustes" title="Ajustes">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
+    </button>
+  </header>
+
+  <main id="contenido">
+    <!-- ============ REGISTRAR ============ -->
+    <section id="tab-registrar" class="pestana activa" aria-label="Registrar">
+      <form id="form-registro" novalidate autocomplete="off">
+        <div class="campos-num">
+          <label class="campo-num">
+            <span>Sistólica</span>
+            <input id="in-sis" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="120" aria-describedby="u-mmhg">
+            <small>mmHg</small>
+          </label>
+          <label class="campo-num">
+            <span>Diastólica</span>
+            <input id="in-dia" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="80">
+            <small id="u-mmhg">mmHg</small>
+          </label>
+          <label class="campo-num">
+            <span>Pulso</span>
+            <input id="in-pulso" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="70">
+            <small>ppm</small>
+          </label>
+        </div>
+
+        <div class="fecha-linea">
+          <span id="fecha-texto">Ahora</span>
+          <button type="button" id="btn-cambiar-fecha" class="enlace">cambiar</button>
+        </div>
+        <input id="in-fecha" type="datetime-local" class="oculto" aria-label="Fecha y hora de la medición">
+
+        <details id="mas-detalles" class="detalles">
+          <summary>Más detalles</summary>
+          <div id="detalles-registro"></div>
+        </details>
+
+        <button type="submit" class="btn primario grande">Guardar</button>
+        <button type="button" id="btn-serie" class="btn secundario grande">Medición en serie</button>
+      </form>
+    </section>
+
+    <!-- ============ HISTORIAL ============ -->
+    <section id="tab-historial" class="pestana" aria-label="Historial">
+      <div class="selector-periodo" data-destino="historial" role="group" aria-label="Periodo"></div>
+      <div id="resumen-7" class="tarjeta resumen"></div>
+      <div id="lista-historial"></div>
+    </section>
+
+    <!-- ============ GRÁFICA ============ -->
+    <section id="tab-grafica" class="pestana" aria-label="Gráfica">
+      <div class="selector-periodo" data-destino="grafica" role="group" aria-label="Periodo"></div>
+      <div id="selector-momento" class="segmentado" role="group" aria-label="Momento del día">
+        <button type="button" data-momento="manana">Mañana</button>
+        <button type="button" data-momento="noche">Noche</button>
+        <button type="button" data-momento="todas" class="sel">Todas</button>
+      </div>
+      <div id="grafica-cont" class="tarjeta grafica-cont"></div>
+      <div id="leyenda-grafica" class="leyenda"></div>
+      <h2 class="subtitulo">Medias semanales</h2>
+      <div id="tabla-semanal"></div>
+    </section>
+  </main>
+
+  <nav class="barra-inferior" aria-label="Navegación">
+    <button data-tab="registrar" class="activa">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
+      <span>Registrar</span>
+    </button>
+    <button data-tab="historial">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+      <span>Historial</span>
+    </button>
+    <button data-tab="grafica">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="M3 17l5-6 4 4 8-9"/></svg>
+      <span>Gráfica</span>
+    </button>
+  </nav>
+
+  <!-- Vistas a pantalla completa (ajustes, serie, detalle) y modales se crean desde app.js -->
+  <div id="capa-vistas"></div>
+  <div id="capa-modal"></div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

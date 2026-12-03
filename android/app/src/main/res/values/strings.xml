@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mi Tensión</string>
+    <string name="title_activity_main">Mi Tensión</string>
+    <string name="package_name">com.vicenteasan.mitension</string>
+    <string name="custom_url_scheme">com.vicenteasan.mitension</string>
+</resources>

@@ -1,0 +1,47 @@
+/* Service worker de Mi Tensión (solo versión web/PWA; en la app Android no se registra).
+   Estrategia: precarga de todos los archivos y "primero caché" => funciona sin conexión.
+   Al cambiar cualquier archivo de www/, sube VERSION para que los móviles se actualicen. */
+const VERSION = 'mitension-v1.0.0';
+const ARCHIVOS = [
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './manifest.webmanifest',
+  './vendor/jspdf.umd.min.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/maskable-512.png',
+  './icons/apple-touch-icon.png'
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys()
+      .then(claves => Promise.all(claves.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // Navegaciones: siempre devolver la página principal desde caché
+  if (req.mode === 'navigate') {
+    e.respondWith(caches.match('./index.html').then(r => r || fetch(req)));
+    return;
+  }
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req).then(resp => {
+      if (resp.ok) {
+        const copia = resp.clone();
+        caches.open(VERSION).then(c => c.put(req, copia));
+      }
+      return resp;
+    }))
+  );
+});

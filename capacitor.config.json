@@ -1,0 +1,8 @@
+{
+  "appId": "com.vicenteasan.mitension",
+  "appName": "Mi Tensión",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,40 @@
+# Mi Tensión
+
+Registro de tensión arterial. Todos los datos se quedan en el dispositivo (IndexedDB), sin cuentas ni servidor.
+
+Se distribuye de dos formas a partir del mismo código (`www/`):
+
+- **App Android** (Capacitor 8)
+- **PWA** publicada en GitHub Pages
+
+> Esta app solo sirve para registrar mediciones. No da diagnósticos. Consulta a tu médico sobre tus valores.
+
+## Estructura
+
+```
+www/
+  index.html, styles.css, app.js     app (JS vanilla, sin bundler)
+  vendor/jspdf.umd.min.js            jsPDF (UMD)
+  manifest.webmanifest, sw.js        PWA (el service worker no se usa en la app nativa)
+  icons/                             iconos PWA
+android/                             proyecto nativo generado por Capacitor
+.github/workflows/pages.yml          despliegue de www/ en GitHub Pages
+```
+
+## Android
+
+```powershell
+npm install
+npx cap sync android     # tras cada cambio en www/
+npx cap open android     # Android Studio → Run o Build APK
+```
+
+Necesita JDK 21 (el JetBrains Runtime que trae Android Studio sirve).
+
+## PWA (GitHub Pages)
+
+Cada push a `main` que toque `www/` publica la web automáticamente.
+
+**Antes de publicar un cambio, sube `VERSION` en `www/sw.js`**; si no, los móviles que ya la tienen instalada seguirán usando la versión en caché.
+
+Los datos de la PWA y los de la app Android son independientes: para pasarlos de una a otra usa *Ajustes → Exportar / Importar JSON*.
