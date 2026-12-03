@@ -1100,7 +1100,8 @@ function abrirAjustes() {
       <button type="button" class="btn peligro" id="aj-borrar">Borrar todos los datos</button>
     </div>
     <p class="aviso-legal">${esc(TEXTO_LEGAL)}</p>
-    <p class="aviso-legal" style="margin-top:8px">Mi Tensión v1.0 · Los datos se guardan solo en este dispositivo.</p>`;
+    <p class="aviso-legal" style="margin-top:8px">Mi Tensión · versión ${esc(window.APP_VERSION || '?')}
+      (${ES_NATIVO ? 'app Android' : 'web'})<br>Los datos se guardan solo en este dispositivo.</p>`;
 
   $('#aj-guia', c).appendChild(segmentado(Object.entries(GUIAS).map(([k, g]) => [k, g.nombre]), cfg.guia,
     v => ajustes.set('guia', v), { permitirNulo: false, etiqueta: 'Guía' }));
@@ -1645,7 +1646,8 @@ function iniciarWeb() {
 
   // Service worker (necesita https o localhost)
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker no registrado', e));
+    // updateViaCache 'none': comprobar siempre sw.js y version.js en la red al buscar actualizaciones
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => console.warn('Service worker no registrado', e));
   }
 
   // Pedir almacenamiento persistente para que el navegador no borre IndexedDB

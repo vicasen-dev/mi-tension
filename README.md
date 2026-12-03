@@ -15,6 +15,7 @@ Se distribuye de dos formas a partir del mismo código (`www/`):
 www/
   index.html, styles.css, app.js     app (JS vanilla, sin bundler)
   vendor/jspdf.umd.min.js            jsPDF (UMD)
+  version.js                         versión de la app (única fuente)
   manifest.webmanifest, sw.js        PWA (el service worker no se usa en la app nativa)
   icons/                             iconos PWA
 android/                             proyecto nativo generado por Capacitor
@@ -35,6 +36,6 @@ Necesita JDK 21 (el JetBrains Runtime que trae Android Studio sirve).
 
 Cada push a `main` que toque `www/` publica la web automáticamente.
 
-**Antes de publicar un cambio, sube `VERSION` en `www/sw.js`**; si no, los móviles que ya la tienen instalada seguirán usando la versión en caché.
+**Antes de publicar un cambio, sube la versión en `www/version.js`** (se muestra en Ajustes); si no, los móviles que ya la tienen instalada seguirán usando la versión en caché.
 
 Los datos de la PWA y los de la app Android son independientes: para pasarlos de una a otra usa *Ajustes → Exportar / Importar JSON*.
