@@ -1328,6 +1328,8 @@ async function generarPDF(desde, hasta) {
     doc.setFontSize(8); doc.setFont('helvetica', 'normal');
     let lx = M;
     const item = (color, texto, op = 1) => {
+      // Saltar de línea si el elemento no cabe en el ancho de la página
+      if (lx > M && lx + 5 + doc.getTextWidth(pdfTxt(texto)) > PW - M) { lx = M; y += 4.5; }
       doc.setFillColor(color);
       if (op < 1 && doc.GState) { doc.setGState(new doc.GState({ opacity: op })); }
       doc.rect(lx, y - 2.6, 4, 3, 'F');
