@@ -1471,10 +1471,19 @@ function abrirVistaPrevia(informe) {
 
 async function pintarPaginasPDF(informe, cont) {
   const pdfjs = await cargarPdfjs();
-  const pdf = await pdfjs.getDocument({
+  const tarea = pdfjs.getDocument({
     data: informe.bytes.slice(), // copia: pdf.js transfiere el búfer al worker
     standardFontDataUrl: new URL('vendor/pdfjs/standard_fonts/', document.baseURI).href
-  }).promise;
+  });
+  try {
+    await pintarPaginas(await tarea.promise, cont);
+  } finally {
+    // Liberar el worker (la API cambia entre versiones: se ignora si falla)
+    try { await tarea.destroy(); } catch (_) { /* nada */ }
+  }
+}
+
+async function pintarPaginas(pdf, cont) {
   cont.innerHTML = '';
   const anchoCss = Math.max(260, cont.clientWidth || 340);
   // Resolución extra para que la tabla se lea bien al ampliar con dos dedos
@@ -1500,7 +1509,6 @@ async function pintarPaginasPDF(informe, cont) {
       transform: [nitidez, 0, 0, nitidez, 0, 0]
     }).promise;
   }
-  pdf.destroy();
 }
 
 /* ---------------------------------------------------------------------
