@@ -25,7 +25,13 @@ const ARCHIVOS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  // cache: 'reload' => descargar de la red, sin usar la caché HTTP del navegador
+  // (GitHub Pages permite guardar archivos 10 min y se colaría la versión anterior)
+  e.waitUntil(
+    caches.open(VERSION)
+      .then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
