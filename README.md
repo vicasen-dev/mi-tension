@@ -32,6 +32,19 @@ npx cap open android     # Android Studio → Run o Build APK
 
 Necesita JDK 21 (el JetBrains Runtime que trae Android Studio sirve).
 
+Plugins: app, filesystem, share, local-notifications (recordatorios) y
+@capacitor-community/speech-recognition (dictado). Los permisos (POST_NOTIFICATIONS,
+SCHEDULE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED, RECORD_AUDIO) los añaden los propios plugins
+al AndroidManifest al compilar. Icono de las notificaciones: `res/drawable/ic_stat_mitension.xml`.
+
+## Qué funciona en cada versión
+
+| Función | App Android | Web / PWA |
+|---|---|---|
+| Perfiles, medicación, gráfica, PDF, copias | Sí | Sí |
+| Dictado por voz | Sí (plugin) | Sí, si el navegador tiene reconocimiento de voz (Chrome, Safari) |
+| Recordatorios con la app cerrada | Sí | No (un navegador no puede sin servidor de push) |
+
 ## PWA (GitHub Pages)
 
 Cada push a `main` que toque `www/` publica la web automáticamente.

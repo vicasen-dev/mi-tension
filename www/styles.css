@@ -271,6 +271,93 @@ table.tabla { width: 100%; border-collapse: collapse; background: var(--superfic
 }
 .barra-acciones .btn { margin: 0; }
 
+/* ---------- v2: perfiles ---------- */
+.cabecera h1 { flex: none; }
+.chip-perfil {
+  margin-left: auto; margin-right: 4px; min-height: 40px; max-width: 46vw;
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px;
+  border: 1px solid var(--borde); border-radius: 20px; background: var(--superficie);
+  font-size: 15px; font-weight: 600;
+}
+.chip-perfil .nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-perfil .punto, .fila-perfil .punto { width: 12px; height: 12px; }
+.guardando-para { text-align: center; font-size: 14px; color: var(--texto-2); margin: 0 0 8px; }
+.guardando-para b { color: var(--texto); }
+.fila-perfil {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+  min-height: 52px; padding: 10px 12px; margin-bottom: 6px;
+  border: 1px solid var(--borde); border-radius: 12px; background: var(--superficie); font-size: 17px;
+}
+.fila-perfil.sel { border-color: var(--primario); outline: 2px solid var(--primario); outline-offset: -1px; }
+.fila-perfil .info { flex: 1; min-width: 0; }
+.fila-perfil .info small { display: block; color: var(--texto-2); font-size: 13px; }
+.colores { display: flex; gap: 10px; flex-wrap: wrap; }
+.colores button {
+  width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent;
+  box-shadow: inset 0 0 0 2px var(--superficie);
+}
+.colores button.sel { border-color: var(--texto); }
+
+/* ---------- v2: medicación ---------- */
+.subtitulo.primero { margin-top: 4px; }
+.dosis {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 8px;
+}
+.dosis .hora { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; width: 58px; }
+.dosis .que { flex: 1; min-width: 120px; }
+.dosis .que small { display: block; color: var(--texto-2); font-size: 14px; }
+.dosis .acciones { display: flex; gap: 8px; width: 100%; }
+.dosis .acciones .btn { min-height: 44px; padding: 8px; font-size: 16px; margin: 0; }
+.dosis.pendiente { border-color: #e0a100; box-shadow: inset 4px 0 0 #e0a100; }
+.estado { font-size: 14px; font-weight: 650; padding: 3px 10px; border-radius: 12px; }
+.estado.tomada { background: #d8f0de; color: #165c2a; }
+.estado.omitida { background: var(--superficie-2); color: var(--texto-2); }
+.estado.pendiente { background: #ffe9b3; color: #5c4100; }
+.tarjeta-med {
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px;
+  padding: 12px; margin-bottom: 8px;
+}
+.tarjeta-med h3 { margin: 0 0 2px; font-size: 18px; }
+.tarjeta-med p { margin: 2px 0; color: var(--texto-2); font-size: 14px; }
+.tarjeta-med .fila-btns { margin-top: 10px; flex-wrap: wrap; }
+.tarjeta-med .fila-btns .btn { min-height: 44px; padding: 8px; font-size: 15px; flex: 1; }
+.lista-horas { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.lista-horas .fila-input input { min-height: 48px; }
+.adh { display: flex; gap: 14px; }
+.adh div { flex: 1; }
+.adh b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.adh small { display: block; font-size: 13px; color: var(--texto-2); }
+
+/* Interruptor (checkbox grande) */
+.interruptor {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 2px 10px;
+  font-size: 15px; color: var(--texto-2);
+}
+.interruptor input { width: 22px; height: 22px; accent-color: var(--primario); flex: none; }
+.nota-aviso { font-size: 14px; line-height: 1.4; color: var(--texto-2); margin: 6px 0; }
+.nota-aviso.alerta { color: #8a5a00; }
+@media (prefers-color-scheme: dark) {
+  .estado.tomada { background: #1f4a2b; color: #bde8c8; }
+  .estado.pendiente { background: #4d3a0a; color: #ffe1a1; }
+  .nota-aviso.alerta { color: #ffcf70; }
+}
+
+/* ---------- v2: voz ---------- */
+.fila-mic { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+.btn-mic {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px;
+  border: 1px solid var(--borde); border-radius: 22px; background: var(--superficie); font-size: 15px;
+}
+.escuchando { text-align: center; }
+.escuchando .onda {
+  width: 84px; height: 84px; margin: 6px auto 14px; border-radius: 50%;
+  background: var(--primario); color: var(--primario-texto); display: grid; place-items: center;
+  animation: latido 1.2s ease-in-out infinite;
+}
+@keyframes latido { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: .8; } }
+
 /* ---------- Modales ---------- */
 .modal-fondo {
   position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5);
@@ -294,6 +381,8 @@ table.tabla { width: 100%; border-collapse: collapse; background: var(--superfic
   bottom: calc(var(--alto-barra) + env(safe-area-inset-bottom) + 14px);
   display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px;
 }
+/* Con un modal u hoja abiertos, los avisos van arriba para no tapar sus botones */
+body:has(.modal-fondo) #toasts { top: calc(env(safe-area-inset-top) + 12px); bottom: auto; }
 .toast {
   pointer-events: auto; max-width: 520px; width: 100%;
   background: var(--texto); color: var(--fondo); border-radius: 12px; padding: 12px 16px;
