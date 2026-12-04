@@ -45,9 +45,14 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  // Navegaciones: siempre devolver la página principal desde caché
+  // Navegaciones: la página pedida si está en caché (la app), si no la red
+  // (p. ej. privacidad.html) y, sin conexión, la página principal
   if (req.mode === 'navigate') {
-    e.respondWith(caches.match('./index.html').then(r => r || fetch(req)));
+    e.respondWith(
+      caches.match(req, { ignoreSearch: true })
+        .then(r => r || fetch(req))
+        .catch(() => caches.match('./index.html'))
+    );
     return;
   }
   e.respondWith(

@@ -1364,7 +1364,8 @@ function abrirAjustes() {
     </div>
     <p class="aviso-legal">${esc(TEXTO_LEGAL)}</p>
     <p class="aviso-legal" style="margin-top:8px">Mi Tensión · versión ${esc(window.APP_VERSION || '?')}
-      (${ES_NATIVO ? 'app Android' : 'web'})<br>Los datos se guardan solo en este dispositivo.</p>`;
+      (${ES_NATIVO ? 'app Android' : 'web'})<br>Los datos se guardan solo en este dispositivo.
+      <a href="privacidad.html">Política de privacidad</a></p>`;
 
   $('#aj-guia', c).appendChild(segmentado(Object.entries(GUIAS).map(([k, g]) => [k, g.nombre]), guiaActual(),
     async v => {

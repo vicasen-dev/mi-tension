@@ -2,3 +2,8 @@ node_modules/
 android/app/build/
 android/.gradle/
 android/build/
+
+# Claves de firma: NUNCA al repositorio
+*.jks
+*.keystore
+*.p12

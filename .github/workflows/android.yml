@@ -1,0 +1,103 @@
+# Compila la app Android firmada para Google Play (AAB) y, de paso, un APK.
+# Se lanza a mano: pestaña Actions → "Compilar app Android (Play)" → Run workflow.
+# Necesita estos secretos del repositorio (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64   clave de subida (.jks) en base64
+#   ANDROID_KEYSTORE_PASSWORD contraseña del almacén
+#   ANDROID_KEY_ALIAS         alias de la clave (upload)
+#   ANDROID_KEY_PASSWORD      contraseña de la clave (en PKCS12, la misma que la del almacén)
+name: Compilar app Android (Play)
+
+on:
+  workflow_dispatch:
+  # Al cambiar el proyecto Android: solo comprueba que compila (sin firmar si no hay clave)
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Comprobar los secretos
+        id: secretos
+        env:
+          K: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          P: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          A: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$K" ] && [ -n "$P" ] && [ -n "$A" ] && [ -n "$KP" ]; then
+            echo "firmar=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "firmar=false" >> "$GITHUB_OUTPUT"
+            [ -n "$K" ]  || echo "::warning::Falta el secreto ANDROID_KEYSTORE_BASE64"
+            [ -n "$P" ]  || echo "::warning::Falta el secreto ANDROID_KEYSTORE_PASSWORD"
+            [ -n "$A" ]  || echo "::warning::Falta el secreto ANDROID_KEY_ALIAS"
+            [ -n "$KP" ] || echo "::warning::Falta el secreto ANDROID_KEY_PASSWORD"
+            echo "::warning::Sin clave: se compila SIN FIRMAR solo para comprobar. No sirve para Play."
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Para generar la versión de Play hacen falta los cuatro secretos."; exit 1
+            fi
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependencias y copiar la web al proyecto Android
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Versión
+        id: version
+        run: echo "nombre=$(grep -oE "[0-9]+\.[0-9]+\.[0-9]+" www/version.js)" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar AAB y APK
+        env:
+          FIRMAR: ${{ steps.secretos.outputs.firmar }}
+          CLAVE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$FIRMAR" = "true" ]; then
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/subida.jks"
+            printf '%s' "$CLAVE_B64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          fi
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon bundleRelease assembleRelease
+          rm -f "$RUNNER_TEMP/subida.jks"
+          ls -la app/build/outputs/bundle/release/ app/build/outputs/apk/release/
+
+      - name: Guardar el AAB (para subir a Play Console)
+        if: steps.secretos.outputs.firmar == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitension-${{ steps.version.outputs.nombre }}-play-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Guardar el APK (instalación directa, opcional)
+        if: steps.secretos.outputs.firmar == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitension-${{ steps.version.outputs.nombre }}-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

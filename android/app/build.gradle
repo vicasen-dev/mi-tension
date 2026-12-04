@@ -1,5 +1,19 @@
 apply plugin: 'com.android.application'
 
+// Versión: única fuente en www/version.js (la misma que ve la web y Ajustes).
+// versionCode = mayor*10000 + menor*100 + parche (2.0.1 -> 20001); Play exige que suba en cada subida.
+def versionApp = {
+    def f = rootProject.file('../www/version.js')
+    def m = f.text =~ /APP_VERSION\s*=\s*'(\d+)\.(\d+)\.(\d+)'/
+    if (!m.find()) throw new GradleException('No se encuentra APP_VERSION en www/version.js')
+    def (a, b, c) = [m.group(1) as int, m.group(2) as int, m.group(3) as int]
+    return [nombre: "${a}.${b}.${c}", codigo: a * 10000 + b * 100 + c]
+}()
+
+// Firma de publicación: solo si hay clave en variables de entorno (la compilación de GitHub Actions).
+// La clave y sus contraseñas nunca van en el repositorio.
+def claveRuta = System.getenv('ANDROID_KEYSTORE_FILE')
+
 android {
     namespace = "com.vicenteasan.mitension"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +21,8 @@ android {
         applicationId "com.vicenteasan.mitension"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode versionApp.codigo
+        versionName versionApp.nombre
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +30,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (claveRuta) {
+            publicacion {
+                storeFile file(claveRuta)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (claveRuta) signingConfig signingConfigs.publicacion
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
