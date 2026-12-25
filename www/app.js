@@ -242,6 +242,19 @@ function el(etiqueta, clase, html) {
   return e;
 }
 
+/* Evita ejecuciones solapadas (doble toque): ignora la llamada si la anterior no ha terminado */
+function unaVez(fn) {
+  let ocupado = false;
+  return async (...args) => {
+    if (ocupado) return;
+    ocupado = true;
+    try { await fn(...args); } finally { ocupado = false; }
+  };
+}
+
+const esFutura = ts => ts > Date.now() + 60000;
+const TEXTO_FUTURA = 'La fecha de la medición no puede ser futura.';
+
 function clasificar(sis, dia, guia = guiaActual()) {
   const g = GUIAS[guia] || GUIAS.ESH;
   let r = g.niveles[0];
@@ -507,7 +520,7 @@ function crearDetalles(cont, ini = {}) {
   return {
     // Valor sugerido por la medicación registrada; no pisa lo que haya elegido el usuario
     sugerirMedicacion(v) {
-      if (medTocada || v == null) return;
+      if (medTocada) return; // null retira una sugerencia anterior que ya no vale
       st.medicacion = v;
       segMed.fijar(v);
     },
@@ -794,17 +807,20 @@ function montarRegistrar() {
     } else {
       resetFechaRegistro();
     }
+    aplicarMedicacionPorDefecto();
   });
   inFecha.addEventListener('change', () => {
     estado.fechaRegistro = deInputLocal(inFecha.value);
     pintarFechaRegistro();
+    aplicarMedicacionPorDefecto();
   });
 
   resetDetallesRegistro();
 
-  $('#form-registro').addEventListener('submit', async e => {
+  const guardar = unaVez(guardarRegistro);
+  $('#form-registro').addEventListener('submit', e => {
     e.preventDefault();
-    await guardarRegistro();
+    guardar();
   });
   $('#btn-serie').addEventListener('click', abrirSerie);
 }
@@ -830,8 +846,9 @@ function resetDetallesRegistro() {
 
 async function aplicarMedicacionPorDefecto() {
   const d = detallesRegistro;
+  if (!d) return;
   try {
-    const v = await medicacionPorDefecto();
+    const v = await medicacionPorDefecto(estado.fechaRegistro ?? Date.now());
     if (d === detallesRegistro) d.sugerirMedicacion(v);
   } catch (e) { console.warn(e); }
 }
@@ -845,14 +862,18 @@ async function guardarRegistro() {
     ins[err.campo].focus();
     return;
   }
-  const det = detallesRegistro.valores();
   const ahora = Date.now();
+  const ts = estado.fechaRegistro ?? ahora;
+  if (esFutura(ts)) { toast(TEXTO_FUTURA, { aviso: true, duracion: 4500 }); return; }
+  const perfilId = perfilActivoId();
+  await aplicarMedicacionPorDefecto(); // la sugerencia puede ser de hace horas
+  const det = detallesRegistro.valores();
   const m = {
     id: nuevoId(),
-    ts: estado.fechaRegistro ?? ahora,
+    ts,
     sis: v.sis, dia: v.dia, pulso: v.pulso,
     lecturas: null,
-    perfilId: perfilActivoId(),
+    perfilId,
     ...det,
     actualizado: ahora
   };
@@ -899,6 +920,7 @@ function abrirSerie() {
   const objetivo = Number(cfg.lecturasSerie) || 2;
   const reposoSeg = (Number(cfg.reposoMin) || 5) * 60;
   const lecturas = [];
+  const perfilId = perfilActivoId(); // la serie es de quien la empieza
   let tsInicio = null;
   let intervalo = null;
 
@@ -1000,11 +1022,16 @@ function abrirSerie() {
       <button type="button" class="btn primario grande" id="serie-guardar">Guardar serie</button>
       <button type="button" class="btn secundario grande" id="serie-descartar">Descartar</button>`;
     const det = crearDetalles($('#serie-detalles', cuerpo), { brazo: cfg.ultimoBrazo, postura: cfg.ultimaPostura });
+    const sugerir = async () => {
+      try { det.sugerirMedicacion(await medicacionPorDefecto(tsInicio ?? Date.now(), perfilId)); } catch (e) { console.warn(e); }
+    };
+    sugerir();
     const otra = $('#serie-otra', cuerpo);
     if (otra) otra.addEventListener('click', () =>
       cuentaAtras(60, `Pausa antes de la lectura ${lecturas.length + 1}`, 'Sigue en reposo, sin hablar.', pasoLectura));
     $('#serie-descartar', cuerpo).addEventListener('click', salir);
-    $('#serie-guardar', cuerpo).addEventListener('click', async () => {
+    $('#serie-guardar', cuerpo).addEventListener('click', unaVez(async () => {
+      await sugerir();
       const d = det.valores();
       const ahora = Date.now();
       const m = {
@@ -1012,7 +1039,7 @@ function abrirSerie() {
         ts: tsInicio ?? ahora,
         sis: med.sis, dia: med.dia, pulso: med.pulso,
         lecturas: lecturas.map(l => ({ sis: l.sis, dia: l.dia, pulso: l.pulso })),
-        perfilId: perfilActivoId(),
+        perfilId,
         ...d,
         actualizado: ahora
       };
@@ -1022,7 +1049,7 @@ function abrirSerie() {
       cerrar();
       avisarTrasGuardar(m);
       pintarTab();
-    });
+    }));
   }
 
   cuentaAtras(reposoSeg, 'Reposo', TEXTO_REPOSO, pasoLectura);
@@ -1133,7 +1160,7 @@ function abrirEdicion(m, alGuardar) {
   vista.cuerpo.innerHTML = `
     <div class="grupo">
       <label class="etq" for="ed-fecha">Fecha y hora</label>
-      <input id="ed-fecha" type="datetime-local" class="texto" value="${aInputLocal(m.ts)}">
+      <input id="ed-fecha" type="datetime-local" class="texto" value="${aInputLocal(m.ts)}" max="${aInputLocal(Date.now())}">
     </div>
     ${esSerie
       ? `<p class="aviso-legal">Medición en serie: los valores (${m.sis}/${m.dia}) son la media de ${m.lecturas.length} lecturas y no se editan aquí.</p>`
@@ -1154,6 +1181,7 @@ function abrirEdicion(m, alGuardar) {
   $('#ed-guardar', vista.cuerpo).addEventListener('click', async () => {
     const ts = deInputLocal($('#ed-fecha', vista.cuerpo).value);
     if (ts == null) { toast('Fecha no válida.', { aviso: true }); return; }
+    if (esFutura(ts)) { toast(TEXTO_FUTURA, { aviso: true, duracion: 4500 }); return; }
     let valores = { sis: m.sis, dia: m.dia, pulso: m.pulso };
     if (!esSerie) {
       valores = { sis: leerNum(ins.sis), dia: leerNum(ins.dia), pulso: leerNum(ins.pulso) };
@@ -1187,8 +1215,14 @@ function svgGrafica(meds, { W, H, col, guia = guiaActual(), fuente = 11, interac
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
 
   let tmin = meds[0].ts, tmax = meds[meds.length - 1].ts;
-  // El eje también abarca los cambios de medicación recibidos (ya filtrados al periodo)
-  for (const mc of marcas) { tmin = Math.min(tmin, mc.ts); tmax = Math.max(tmax, mc.ts); }
+  // El eje también abarca los cambios de medicación cercanos; los lejanos no se dibujan
+  // porque comprimirían las mediciones (p. ej. un medicamento que se toma desde hace años)
+  const margen = Math.max(30 * DIA_MS, (tmax - tmin) / 2);
+  const desdeM = tmin - margen, hastaM = tmax + margen;
+  for (const mc of marcas) {
+    if (mc.ts < desdeM || mc.ts > hastaM) continue;
+    tmin = Math.min(tmin, mc.ts); tmax = Math.max(tmax, mc.ts);
+  }
   if (tmax - tmin < 6 * 3600e3) { tmin -= 12 * 3600e3; tmax += 12 * 3600e3; }
   const vmin = Math.min(...meds.map(x => x.dia));
   const vmax = Math.max(...meds.map(x => x.sis));
@@ -1281,6 +1315,7 @@ async function datosGrafica() {
 
 async function pintarGrafica() {
   const cont = $('#grafica-cont');
+  $('#chk-cambios-med').checked = cfg.mostrarCambiosMed !== false;
   const meds = await datosGrafica();
   $('#leyenda-grafica').innerHTML = leyendaHTML();
   if (!meds.length) {
@@ -1414,7 +1449,13 @@ function abrirAjustes() {
   file.addEventListener('change', async () => {
     const f = file.files && file.files[0];
     file.value = '';
-    if (f) await importarJSON(f);
+    if (!f) return;
+    try {
+      await importarJSON(f);
+    } catch (e) {
+      console.error(e);
+      toast('La importación se ha interrumpido. Puedes repetirla: no se duplicará nada.', { aviso: true, duracion: 7000 });
+    }
   });
   $('#aj-borrar', c).addEventListener('click', async () => {
     const ok1 = await confirmar('¿Borrar todos los datos?', 'Se eliminarán todas las mediciones y ajustes de este dispositivo.', 'Continuar', true);
@@ -1542,6 +1583,12 @@ function pdfTxt(s) {
     .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '');
 }
 
+/* "María López" → "Maria-Lopez" (apto para nombres de archivo en cualquier sistema) */
+function paraArchivo(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'paciente';
+}
+
 async function generarPDF(desde, hasta) {
   if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('jsPDF no está cargado');
   const meds = (await db.getRange(desde, hasta)).reverse(); // ascendente
@@ -1549,6 +1596,9 @@ async function generarPDF(desde, hasta) {
   const g = GUIAS[guiaActual()];
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  // Algunos visores proponen el título del documento como nombre al guardarlo
+  const titulo = `Tensión arterial - ${perfil.nombre} - ${isoDia(desde)} a ${isoDia(hasta)}`;
+  doc.setProperties({ title: titulo });
   const PW = 210, PH = 297, M = 12, ANCHO = PW - 2 * M, PIE = 14;
   let y = M;
 
@@ -1721,7 +1771,8 @@ async function generarPDF(desde, hasta) {
   }
 
   return {
-    nombre: `tension_${isoDia(desde)}_a_${isoDia(hasta)}.pdf`,
+    nombre: `Tension_${paraArchivo(perfil.nombre)}_${isoDia(desde)}_a_${isoDia(hasta)}.pdf`,
+    titulo,
     b64: doc.output('datauristring').split('base64,')[1],
     bytes: new Uint8Array(doc.output('arraybuffer')),
     paginas: total
@@ -1759,7 +1810,7 @@ function abrirVistaPrevia(informe) {
   $('#previa-cerrar', barra).addEventListener('click', () => vista.cerrar());
   $('#previa-compartir', barra).addEventListener('click', async () => {
     try {
-      await guardarYCompartir(informe.nombre, informe.b64, { base64: true, mime: 'application/pdf', titulo: 'Informe de tensión arterial' });
+      await guardarYCompartir(informe.nombre, informe.b64, { base64: true, mime: 'application/pdf', titulo: informe.titulo });
     } catch (e) {
       console.error(e);
       toast('No se ha podido compartir el PDF.', { aviso: true });
@@ -1836,17 +1887,20 @@ async function exportarJSON() {
   }
 }
 
+/* Límites amplios: solo descartan datos imposibles que romperían las pantallas */
+const tsValido = v => typeof v === 'number' && v >= Date.UTC(1950, 0, 1) && v < Date.UTC(2100, 0, 1);
+const valorValido = v => typeof v === 'number' && v > 0 && v <= 400;
+
 function medicionValida(m) {
-  const okNum = v => typeof v === 'number' && Number.isFinite(v);
   return m && typeof m === 'object' && typeof m.id === 'string' && m.id &&
-    okNum(m.ts) && okNum(m.sis) && okNum(m.dia) && (m.pulso == null || okNum(m.pulso));
+    tsValido(m.ts) && valorValido(m.sis) && valorValido(m.dia) && (m.pulso == null || valorValido(m.pulso));
 }
 
 function normalizarMedicion(m) {
   return {
     id: m.id, ts: m.ts, sis: m.sis, dia: m.dia, pulso: m.pulso ?? null,
-    lecturas: Array.isArray(m.lecturas) ? m.lecturas.filter(l => l && typeof l.sis === 'number' && typeof l.dia === 'number')
-      .map(l => ({ sis: l.sis, dia: l.dia, pulso: typeof l.pulso === 'number' ? l.pulso : null })) : null,
+    lecturas: Array.isArray(m.lecturas) ? m.lecturas.filter(l => l && valorValido(l.sis) && valorValido(l.dia))
+      .map(l => ({ sis: l.sis, dia: l.dia, pulso: valorValido(l.pulso) ? l.pulso : null })) : null,
     brazo: m.brazo === 'izq' || m.brazo === 'der' ? m.brazo : null,
     postura: ['sentado', 'tumbado', 'de pie'].includes(m.postura) ? m.postura : null,
     medicacion: typeof m.medicacion === 'boolean' ? m.medicacion : null,
@@ -1859,14 +1913,16 @@ function normalizarMedicion(m) {
 
 const esHora = h => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
 
+const horasLimpias = v => (Array.isArray(v) ? [...new Set(v.filter(esHora))].sort() : []);
+
 function normalizarPerfil(p) {
   if (!p || typeof p.id !== 'string' || typeof p.nombre !== 'string' || !p.nombre.trim()) return null;
   return {
     id: p.id, nombre: p.nombre.trim().slice(0, 40),
     color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : PALETA_PERFILES[0],
-    guia: GUIAS[p.guia] ? p.guia : 'ESH',
+    guia: Object.keys(GUIAS).includes(p.guia) ? p.guia : 'ESH',
     creado: typeof p.creado === 'number' ? p.creado : Date.now(),
-    recordatorios: Array.isArray(p.recordatorios) ? [...new Set(p.recordatorios.filter(esHora))].sort() : []
+    recordatorios: horasLimpias(p.recordatorios)
   };
 }
 
@@ -1875,10 +1931,12 @@ function normalizarMedicamento(m) {
   return {
     id: m.id, perfilId: typeof m.perfilId === 'string' ? m.perfilId : null,
     nombre: m.nombre.trim().slice(0, 60), dosis: typeof m.dosis === 'string' ? m.dosis.slice(0, 40) : '',
-    horas: Array.isArray(m.horas) ? [...new Set(m.horas.filter(esHora))].sort() : [],
+    horas: horasLimpias(m.horas),
+    horarios: (Array.isArray(m.horarios) ? m.horarios : []).filter(h => h && tsValido(h.hasta))
+      .map(h => ({ hasta: h.hasta, horas: horasLimpias(h.horas) })).sort((a, b) => a.hasta - b.hasta),
     activo: m.activo !== false,
-    desde: typeof m.desde === 'number' ? m.desde : Date.now(),
-    hasta: typeof m.hasta === 'number' ? m.hasta : null,
+    desde: tsValido(m.desde) ? m.desde : Date.now(),
+    hasta: tsValido(m.hasta) ? m.hasta : null,
     notas: typeof m.notas === 'string' ? m.notas : '',
     recordar: m.recordar === true,
     actualizado: typeof m.actualizado === 'number' ? m.actualizado : 0
@@ -1886,11 +1944,12 @@ function normalizarMedicamento(m) {
 }
 
 function normalizarToma(t) {
-  if (!t || typeof t.id !== 'string' || typeof t.medId !== 'string' || typeof t.ts !== 'number') return null;
+  if (!t || typeof t.id !== 'string' || typeof t.medId !== 'string' || !tsValido(t.ts)) return null;
   if (t.estado !== 'tomada' && t.estado !== 'omitida') return null;
   return {
     id: t.id, perfilId: typeof t.perfilId === 'string' ? t.perfilId : null, medId: t.medId, ts: t.ts,
     programada: esHora(t.programada) ? t.programada : null, estado: t.estado,
+    dia: /^\d{4}-\d{2}-\d{2}$/.test(t.dia) ? t.dia : isoDia(t.ts),
     actualizado: typeof t.actualizado === 'number' ? t.actualizado : t.ts
   };
 }
@@ -1901,6 +1960,31 @@ async function fusionar(t, obj, fechaDe) {
   if (existente && fechaDe(obj) <= fechaDe(existente)) return false;
   await t.put(obj);
   return true;
+}
+
+/* ¿Instalación sin estrenar? (un solo perfil, sin datos ni recordatorios) */
+async function sinEstrenar() {
+  if (perfiles.length !== 1 || perfiles[0].recordatorios?.length) return false;
+  const listas = await Promise.all([db.todasSinFiltro(), tMedicamentos.todos(), tTomas.todos()]);
+  return listas.every(l => !l.length);
+}
+
+/* Restaurar en una instalación sin estrenar: también los ajustes y el perfil que estaba activo */
+async function restaurarAjustes(aj, idsCopia) {
+  const validos = {
+    lecturasSerie: v => v === 2 || v === 3,
+    reposoMin: v => v === 3 || v === 5,
+    ultimoBrazo: v => BRAZOS.some(b => b[0] === v),
+    ultimaPostura: v => POSTURAS.some(p => p[0] === v),
+    serieDesdeRecordatorio: v => typeof v === 'boolean',
+    mostrarCambiosMed: v => typeof v === 'boolean'
+  };
+  for (const [k, ok] of Object.entries(validos)) if (ok(aj[k])) await ajustes.set(k, aj[k]);
+  if (Array.isArray(aj.etiquetas)) await ajustes.set('etiquetas', [...new Set(aj.etiquetas.filter(e => typeof e === 'string'))]);
+  if (!idsCopia.length) return;
+  const vacio = perfiles[0];
+  await ajustes.set('perfilActivo', idsCopia.includes(aj.perfilActivo) ? aj.perfilActivo : idsCopia[0]);
+  if (vacio.nombre === 'Yo' && !idsCopia.includes(vacio.id)) await tPerfiles.delete(vacio.id);
 }
 
 async function importarJSON(file) {
@@ -1918,11 +2002,16 @@ async function importarJSON(file) {
   const v2 = datos.version === 2;
   const tablaMed = { get: id => db.get(id), put: m => db.update(m) };
 
+  const estreno = v2 && await sinEstrenar();
+  const listaDe = x => (Array.isArray(x) ? x : []);
+
   // Perfiles (v2): se añaden los que no existan; los existentes no se tocan
   let perfilesNuevos = 0;
+  const idsCopia = [];
   if (v2 && Array.isArray(datos.perfiles)) {
     for (const bruto of datos.perfiles) {
       const p = normalizarPerfil(bruto);
+      if (p) idsCopia.push(p.id);
       if (p && !(await tPerfiles.get(p.id))) { await tPerfiles.put(p); perfilesNuevos++; }
     }
   }
@@ -1940,32 +2029,41 @@ async function importarJSON(file) {
 
   let extras = 0;
   if (v2) {
-    for (const bruto of datos.medicamentos || []) {
+    for (const bruto of listaDe(datos.medicamentos)) {
       const m = normalizarMedicamento(bruto);
       if (!m) continue;
       m.perfilId = perfilDe(m.perfilId);
       if (await fusionar(tMedicamentos, m, x => x.actualizado ?? 0)) extras++;
     }
-    for (const bruto of datos.tomas || []) {
+    for (const bruto of listaDe(datos.tomas)) {
       const t = normalizarToma(bruto);
       if (!t) continue;
       t.perfilId = perfilDe(t.perfilId);
       if (await fusionar(tTomas, t, x => x.actualizado ?? x.ts)) extras++;
     }
   }
-  // Añadir etiquetas que no existan
-  if (datos.ajustes && Array.isArray(datos.ajustes.etiquetas)) {
+  if (estreno) {
+    await restaurarAjustes(datos.ajustes && typeof datos.ajustes === 'object' ? datos.ajustes : {}, idsCopia);
+  } else if (datos.ajustes && Array.isArray(datos.ajustes.etiquetas)) {
     const nuevas = datos.ajustes.etiquetas.filter(e => typeof e === 'string' && !cfg.etiquetas.includes(e));
-    if (nuevas.length) { await ajustes.set('etiquetas', [...cfg.etiquetas, ...nuevas]); resetDetallesRegistro(); }
+    if (nuevas.length) await ajustes.set('etiquetas', [...cfg.etiquetas, ...nuevas]);
   }
   await cargarPerfiles();
   pintarPerfilUI();
-  await reprogramarTodo();
+  resetDetallesRegistro();
   let msg = `${importadas} importadas, ${omitidas} omitidas`;
   if (perfilesNuevos) msg += ` · ${perfilesNuevos} ${perfilesNuevos === 1 ? 'perfil nuevo' : 'perfiles nuevos'}`;
   if (extras) msg += ` · ${extras} registros de medicación`;
+  if (perfilesNuevos && !estreno) msg += '. Cambia de perfil tocando el nombre de la cabecera';
   toast(msg, { duracion: 6000 });
   pintarTab();
+  // Los recordatorios importados no suenan sin permiso: se pide ahora
+  if (LN()) {
+    const hay = perfiles.some(p => p.recordatorios.length) ||
+      (await tMedicamentos.todos()).some(m => m.activo && m.recordar && m.horas.length);
+    if (hay) await asegurarPermisoNotif();
+    await reprogramarTodo();
+  }
 }
 
 /* =====================================================================
@@ -1979,7 +2077,13 @@ function tsDeHora(diaTs, hhmm) {
 }
 /* ¿Cuenta la dosis de ese momento? Empieza a contar el día de "desde" y deja de contar tras "hasta" */
 const dosisIncluida = (med, ts) => med.desde <= finDia(ts) && (med.hasta == null || ts <= med.hasta);
-const claveDosis = (medId, ts, hora) => `${medId}|${isoDia(ts)}|${hora}`;
+/* Día al que pertenece una toma: puede marcarse pasada la medianoche. Las antiguas no llevan "dia" */
+const diaToma = t => t.dia || isoDia(t.ts);
+/* Horas vigentes en un día: "horarios" guarda las anteriores a cada cambio, válidas hasta el inicio del día "hasta" */
+function horasDelDia(med, diaTs) {
+  const previo = (med.horarios || []).find(h => inicioDia(diaTs) < h.hasta);
+  return (previo ? previo.horas : med.horas) || [];
+}
 const textoMed = med => med.nombre + (med.dosis ? ' ' + med.dosis : '');
 
 async function medicamentosDe(perfil = perfilActivoId()) {
@@ -1991,7 +2095,7 @@ async function tomasDe(perfil = perfilActivoId()) { return tTomas.porIndice('per
 function dosisDelDia(meds, diaTs) {
   const lista = [];
   for (const med of meds) {
-    for (const hora of med.horas || []) {
+    for (const hora of horasDelDia(med, diaTs)) {
       const ts = tsDeHora(diaTs, hora);
       if (dosisIncluida(med, ts)) lista.push({ med, hora, ts });
     }
@@ -1999,17 +2103,44 @@ function dosisDelDia(meds, diaTs) {
   return lista.sort((a, b) => a.ts - b.ts || a.med.nombre.localeCompare(b.med.nombre, 'es'));
 }
 
+/* Empareja las dosis de un día con las tomas de ese mismo día → Map(dosis → toma).
+   Primero por hora exacta; si la hora del medicamento cambió después de marcar la toma,
+   con la dosis libre más cercana, para que siga contando. */
+function emparejarTomas(dosis, tomasDia) {
+  const r = new Map();
+  const programadas = tomasDia.filter(t => t.programada);
+  for (const d of dosis) {
+    const suyas = programadas.filter(t => t.medId === d.med.id && t.programada === d.hora);
+    if (suyas.length) r.set(d, suyas.find(t => t.estado === 'tomada') || suyas[0]);
+  }
+  for (const t of programadas) {
+    const delMed = dosis.filter(d => d.med.id === t.medId);
+    if (delMed.some(d => d.hora === t.programada)) continue;
+    const dist = d => Math.abs(d.ts - tsDeHora(d.ts, t.programada));
+    const libre = delMed.filter(d => !r.has(d)).sort((a, b) => dist(a) - dist(b))[0];
+    if (libre) r.set(libre, t);
+  }
+  return r;
+}
+
 /* Adherencia: tomas "tomada" / dosis programadas del periodo (solo dosis ya vencidas o ya marcadas) */
 async function adherencia(desde, hasta, perfil = perfilActivoId()) {
   const [meds, tomas] = await Promise.all([medicamentosDe(perfil), tomasDe(perfil)]);
-  const marcadas = new Map();
-  for (const t of tomas) if (t.programada) marcadas.set(claveDosis(t.medId, t.ts, t.programada), t);
+  const porDia = new Map();
+  for (const t of tomas) {
+    const k = diaToma(t);
+    if (!porDia.has(k)) porDia.set(k, []);
+    porDia.get(k).push(t);
+  }
   const ahora = Date.now();
   let programadas = 0, tomadas = 0;
   for (let d = inicioDia(desde); d <= Math.min(hasta, ahora); d = sumarDias(d, 1)) {
-    for (const { med, hora, ts } of dosisDelDia(meds, d)) {
+    const dosis = dosisDelDia(meds, d);
+    const marcadas = emparejarTomas(dosis, porDia.get(isoDia(d)) || []);
+    for (const dosisDia of dosis) {
+      const { ts } = dosisDia;
       if (ts < desde || ts > hasta) continue;
-      const t = marcadas.get(claveDosis(med.id, ts, hora));
+      const t = marcadas.get(dosisDia);
       if (ts > ahora && !t) continue; // todavía no tocaba
       programadas++;
       if (t && t.estado === 'tomada') tomadas++;
@@ -2019,20 +2150,22 @@ async function adherencia(desde, hasta, perfil = perfilActivoId()) {
 }
 const fmtAdh = a => (a.pct == null ? '—' : `${a.pct} %`);
 
-/* Registrar: "Sí" si hubo una toma en las últimas 12 h; "No" si hay una dosis de hoy vencida sin marcar */
-async function medicacionPorDefecto() {
-  const perfil = perfilActivoId();
+/* En el momento de la medición: "Sí" si hubo una toma en las 12 h anteriores; "No" si ya había vencido una
+   dosis de ese día sin marcar (solo hoy: en días pasados puede que simplemente no se anotara) */
+async function medicacionPorDefecto(ref = Date.now(), perfil = perfilActivoId()) {
   if (!perfil) return null;
-  const ahora = Date.now();
   const [meds, tomas] = await Promise.all([medicamentosDe(perfil), tomasDe(perfil)]);
-  if (tomas.some(t => t.estado === 'tomada' && t.ts <= ahora && t.ts >= ahora - 12 * 3600e3)) return true;
-  const marcadas = new Set(tomas.filter(t => t.programada).map(t => claveDosis(t.medId, t.ts, t.programada)));
-  const pendiente = dosisDelDia(meds, ahora).some(d => d.ts <= ahora && !marcadas.has(claveDosis(d.med.id, d.ts, d.hora)));
+  if (tomas.some(t => t.estado === 'tomada' && t.ts <= ref && t.ts >= ref - 12 * 3600e3)) return true;
+  const hoy = isoDia(Date.now());
+  if (isoDia(ref) !== hoy) return null;
+  const dosis = dosisDelDia(meds, ref);
+  const marcadas = emparejarTomas(dosis, tomas.filter(t => diaToma(t) === hoy));
+  const pendiente = dosis.some(d => d.ts <= ref && (!marcadas.has(d) || marcadas.get(d).ts > ref));
   return pendiente ? false : null;
 }
 
-async function guardarToma(med, programada, estado, ts = Date.now()) {
-  const t = { id: nuevoId(), perfilId: med.perfilId, medId: med.id, ts, programada, estado, actualizado: Date.now() };
+async function guardarToma(med, programada, estado, ts = Date.now(), dia = isoDia(ts)) {
+  const t = { id: nuevoId(), perfilId: med.perfilId, medId: med.id, ts, dia, programada, estado, actualizado: Date.now() };
   await tTomas.put(t);
   return t;
 }
@@ -2048,19 +2181,19 @@ function montarMedicacion() {
 async function pintarMedicacion() {
   const perfil = perfilActivoId();
   const ahora = Date.now();
-  const hoy = inicioDia(ahora);
   const [meds, tomas] = await Promise.all([medicamentosDe(perfil), tomasDe(perfil)]);
-  const tomasHoy = tomas.filter(t => t.ts >= hoy && t.ts <= finDia(ahora));
+  const tomasHoy = tomas.filter(t => diaToma(t) === isoDia(ahora));
 
   // --- Hoy ---
   const contHoy = $('#med-hoy');
   contHoy.innerHTML = '';
   const dosis = dosisDelDia(meds, ahora);
+  const marcadas = emparejarTomas(dosis, tomasHoy);
   if (!dosis.length) contHoy.appendChild(el('p', 'nota-aviso', meds.length
     ? 'No hay dosis programadas para hoy.'
     : 'Añade tus medicamentos para ver aquí las dosis de cada día.'));
   for (const d of dosis) {
-    const t = tomasHoy.find(x => x.medId === d.med.id && x.programada === d.hora);
+    const t = marcadas.get(d);
     const vencida = d.ts <= ahora;
     const tarjeta = el('div', 'dosis' + (!t && vencida ? ' pendiente' : ''));
     let estadoHtml = '';
@@ -2081,17 +2214,18 @@ async function pintarMedicacion() {
     if (t) {
       boton('Deshacer', 'secundario', () => tTomas.delete(t.id));
     } else {
-      boton('Omitida', 'secundario', () => guardarToma(d.med, d.hora, 'omitida'));
-      boton('Tomada', 'primario', () => guardarToma(d.med, d.hora, 'tomada'));
+      boton('Omitida', 'secundario', () => guardarToma(d.med, d.hora, 'omitida', Date.now(), isoDia(d.ts)));
+      boton('Tomada', 'primario', () => guardarToma(d.med, d.hora, 'tomada', Date.now(), isoDia(d.ts)));
     }
     contHoy.appendChild(tarjeta);
   }
-  // Tomas puntuales de hoy
-  for (const t of tomasHoy.filter(x => !x.programada).sort((a, b) => a.ts - b.ts)) {
+  // Tomas puntuales de hoy (y las de dosis que ya no están programadas)
+  const usadas = new Set(marcadas.values());
+  for (const t of tomasHoy.filter(x => x.estado === 'tomada' && !usadas.has(x)).sort((a, b) => a.ts - b.ts)) {
     const med = meds.find(m => m.id === t.medId);
     const tarjeta = el('div', 'dosis', `
       <span class="hora">${fmtHora(t.ts)}</span>
-      <span class="que">${esc(med ? med.nombre : 'Medicamento borrado')}<small>Toma puntual${med && med.dosis ? ' · ' + esc(med.dosis) : ''}</small></span>
+      <span class="que">${esc(med ? med.nombre : 'Medicamento borrado')}<small>${t.programada ? 'Dosis de las ' + esc(t.programada) : 'Toma puntual'}${med && med.dosis ? ' · ' + esc(med.dosis) : ''}</small></span>
       <span class="estado tomada">Tomada</span>
       <div class="acciones"><button type="button" class="btn secundario">Deshacer</button></div>`);
     $('button', tarjeta).addEventListener('click', async () => { await tTomas.delete(t.id); pintarMedicacion(); });
@@ -2166,6 +2300,7 @@ function tarjetaMedicamento(m) {
 function editarMedicamento(m) {
   const vista = crearVista(m ? 'Editar medicamento' : 'Nuevo medicamento');
   const horas = m ? [...m.horas] : ['08:00'];
+  const perfilId = perfilActivoId();
   vista.cuerpo.innerHTML = `
     <div class="grupo"><label class="etq" for="md-nombre">Nombre</label>
       <input class="texto" id="md-nombre" maxlength="60" placeholder="Ej.: Enalapril" value="${esc(m ? m.nombre : '')}"></div>
@@ -2199,16 +2334,23 @@ function editarMedicamento(m) {
   pintarHoras();
   $('#md-add-hora', c).addEventListener('click', () => { horas.push(horas.length ? '20:00' : '08:00'); pintarHoras(); });
   $('#md-cancelar', c).addEventListener('click', () => vista.cerrar());
-  $('#md-guardar', c).addEventListener('click', async () => {
+  $('#md-guardar', c).addEventListener('click', unaVez(async () => {
     const nombre = $('#md-nombre', c).value.trim();
     if (!nombre) { toast('Escribe el nombre del medicamento.', { aviso: true }); return; }
     const limpias = [...new Set(horas.filter(esHora))].sort();
     const desde = deInputFecha($('#md-desde', c).value);
+    // Si cambian las horas, los días anteriores conservan las que tenían (adherencia)
+    const hoy = inicioDia(Date.now());
+    const horarios = [...((m && m.horarios) || [])];
+    if (m && m.horas.join() !== limpias.join() && m.desde < hoy && !horarios.some(h => h.hasta === hoy)) {
+      horarios.push({ hasta: hoy, horas: m.horas });
+    }
     const nuevo = {
-      ...(m || { id: nuevoId(), perfilId: perfilActivoId(), activo: true, hasta: null, recordar: false }),
+      ...(m || { id: nuevoId(), perfilId, activo: true, hasta: null, recordar: false }),
       nombre,
       dosis: $('#md-dosis', c).value.trim(),
       horas: limpias,
+      horarios,
       desde: desde != null ? inicioDia(desde) : (m ? m.desde : inicioDia(Date.now())),
       notas: $('#md-notas', c).value.trim(),
       actualizado: Date.now()
@@ -2218,7 +2360,7 @@ function editarMedicamento(m) {
     vista.cerrar();
     toast(m ? 'Medicamento guardado.' : `${nombre} añadido.`);
     pintarTab();
-  });
+  }));
   setTimeout(() => { if (!m) $('#md-nombre', c).focus(); }, 50);
 }
 
@@ -2263,6 +2405,9 @@ async function marcasMedicacion(desde, hasta) {
 const LN = () => (ES_NATIVO && Plugins.LocalNotifications) || null;
 const CANAL = 'recordatorios';
 const notif = { permiso: null, exactas: null }; // último estado conocido
+
+const faltaPermisoNotif = () => !!notif.permiso && notif.permiso !== 'granted';
+const TEXTO_SIN_PERMISO = 'Los recordatorios no sonarán hasta que permitas las notificaciones.';
 
 /* ID entero estable (31 bits, > 0) a partir de un texto: FNV-1a */
 function idNotif(texto) {
@@ -2322,7 +2467,10 @@ async function pedirAlarmasExactas() {
 }
 
 /* Cancela todas las pendientes y las vuelve a programar desde los datos.
-   Se conservan solo los "posponer 10 min" (únicos, no se pueden regenerar). En cola para no solaparse. */
+   Se conservan solo los "posponer 10 min" de medicamentos activos (no se pueden regenerar). En cola para no solaparse.
+   schedule() quita de la pantalla el aviso con el mismo id, así que si uno sigue a la vista
+   sin atender, su próxima alarma se programa con un id alternativo. */
+const DIAS_AVISO_FUTURO = 14;
 let _colaReprog = Promise.resolve();
 function reprogramarTodo() {
   _colaReprog = _colaReprog.then(reprogramarAhora).catch(e => console.warn('reprogramarTodo', e));
@@ -2331,27 +2479,46 @@ function reprogramarTodo() {
 async function reprogramarAhora() {
   const ln = LN();
   if (!ln) return;
+  const medicamentos = await tMedicamentos.todos();
+  const activos = new Set(medicamentos.filter(m => m.activo).map(m => m.id));
   const pend = (await ln.getPending()).notifications || [];
-  const cancelar = pend.filter(n => !(n.extra && n.extra.pospuesta)).map(n => ({ id: n.id }));
+  const cancelar = pend.filter(n => !(n.extra && n.extra.pospuesta && activos.has(n.extra.medId))).map(n => ({ id: n.id }));
   if (cancelar.length) await ln.cancel({ notifications: cancelar });
   if ((await ln.checkPermissions()).display !== 'granted') return;
+
+  let visibles = new Set();
+  try { visibles = new Set(((await ln.getDeliveredNotifications()).notifications || []).map(n => n.id)); } catch (e) { console.warn(e); }
+  const idLibre = clave => {
+    const id = idNotif(clave), alt = idNotif(clave + '|alt');
+    return visibles.has(id) && !visibles.has(alt) ? alt : id;
+  };
 
   const lista = [];
   const todos = await tPerfiles.todos();
   for (const p of todos) {
     for (const h of p.recordatorios || []) {
-      lista.push({ ...BASE_NOTIF, id: idNotif(`medicion|${p.id}|${h}`), title: 'Hora de medir la tensión', body: p.nombre,
+      lista.push({ ...BASE_NOTIF, id: idLibre(`medicion|${p.id}|${h}`), title: 'Hora de medir la tensión', body: p.nombre,
         actionTypeId: 'MEDICION', extra: { tipo: 'medicion', perfilId: p.id, hora: h },
         schedule: { on: horaMinuto(h), allowWhileIdle: true } });
     }
   }
-  for (const m of await tMedicamentos.todos()) {
+  for (const m of medicamentos) {
     const p = todos.find(x => x.id === m.perfilId);
     if (!p || !m.activo || !m.recordar) continue;
     for (const h of m.horas) {
-      lista.push({ ...BASE_NOTIF, id: idNotif(`medicacion|${m.id}|${h}`), title: 'Hora de la medicación', body: `${textoMed(m)} · ${p.nombre}`,
-        actionTypeId: 'MEDICACION', extra: { tipo: 'medicacion', perfilId: p.id, medId: m.id, hora: h },
-        schedule: { on: horaMinuto(h), allowWhileIdle: true } });
+      const clave = `medicacion|${m.id}|${h}`;
+      const aviso = { ...BASE_NOTIF, title: 'Hora de la medicación', body: `${textoMed(m)} · ${p.nombre}`,
+        actionTypeId: 'MEDICACION', extra: { tipo: 'medicacion', perfilId: p.id, medId: m.id, hora: h } };
+      if (m.desde <= finDia(Date.now())) {
+        lista.push({ ...aviso, id: idLibre(clave), schedule: { on: horaMinuto(h), allowWhileIdle: true } });
+        continue;
+      }
+      // Aún no ha empezado: una alarma diaria sonaría desde hoy. Avisos sueltos de los primeros días;
+      // al abrir la app una vez empezado, pasa a diario.
+      for (let i = 0; i < DIAS_AVISO_FUTURO; i++) {
+        const at = tsDeHora(sumarDias(m.desde, i), h);
+        lista.push({ ...aviso, id: idNotif(`${clave}|${isoDia(at)}`), schedule: { at: new Date(at), allowWhileIdle: true } });
+      }
     }
   }
   if (lista.length) await ln.schedule({ notifications: lista });
@@ -2360,27 +2527,36 @@ async function reprogramarAhora() {
 /* Acciones de las notificaciones (también al abrir la app desde una, con la app cerrada) */
 async function alAccionNotificacion({ actionId, notification }) {
   const x = (notification && notification.extra) || {};
-  if (x.perfilId && perfiles.some(p => p.id === x.perfilId) && x.perfilId !== perfilActivoId()) await cambiarPerfil(x.perfilId);
+  // Con una serie en curso no se cambia de perfil ni de pestaña
+  const enSerie = estado.enSerie;
+  if (!enSerie && x.perfilId && perfiles.some(p => p.id === x.perfilId) && x.perfilId !== perfilActivoId()) await cambiarPerfil(x.perfilId);
 
   if (x.tipo === 'medicion') {
+    if (enSerie) { toast('Termina primero la serie en curso.', { aviso: true }); return; }
     cambiarTab('registrar');
-    if (cfg.serieDesdeRecordatorio && !estado.enSerie) abrirSerie();
+    if (cfg.serieDesdeRecordatorio) abrirSerie();
     return;
   }
   if (x.tipo !== 'medicacion') return;
   const med = await tMedicamentos.get(x.medId);
   if (!med) return;
   if (actionId === 'tomada') {
-    // Si ya estaba marcada hoy, no duplicar (una "omitida" pasa a "tomada")
-    const hoy = inicioDia(Date.now());
-    const previa = (await tTomas.porIndice('medId', med.id)).find(t => t.programada === x.hora && inicioDia(t.ts) === hoy);
+    // El aviso es de la última vez que fue esa hora: pasada la medianoche, la dosis es de ayer
+    const ahora = Date.now();
+    let dia = inicioDia(ahora);
+    if (esHora(x.hora) && tsDeHora(dia, x.hora) > ahora) dia = sumarDias(dia, -1);
+    // Si ya estaba marcada ese día, no duplicar (una "omitida" pasa a "tomada")
+    const tomasDia = (await tTomas.porIndice('medId', med.id)).filter(t => diaToma(t) === isoDia(dia));
+    const dosis = dosisDelDia([med], dia);
+    const suya = dosis.find(d => d.hora === x.hora);
+    const previa = suya ? emparejarTomas(dosis, tomasDia).get(suya) : tomasDia.find(t => t.programada === x.hora);
     if (previa && previa.estado === 'tomada') toast(`${textoMed(med)} ya estaba marcada como tomada.`);
     else {
       if (previa) await tTomas.delete(previa.id);
-      await guardarToma(med, x.hora || null, 'tomada');
-      toast(`Toma registrada: ${textoMed(med)}.`);
+      await guardarToma(med, x.hora || null, 'tomada', ahora, isoDia(dia));
+      toast(`Toma registrada${dia < inicioDia(ahora) ? ' (dosis de ayer)' : ''}: ${textoMed(med)}.`);
     }
-    cambiarTab('medicacion');
+    if (!enSerie) cambiarTab('medicacion');
   } else if (actionId === 'posponer') {
     const p = perfiles.find(q => q.id === med.perfilId);
     await LN().schedule({ notifications: [{
@@ -2389,7 +2565,7 @@ async function alAccionNotificacion({ actionId, notification }) {
       extra: { ...x, pospuesta: true }, schedule: { at: new Date(Date.now() + 10 * 60000), allowWhileIdle: true }
     }] });
     toast('Te lo recuerdo dentro de 10 minutos.');
-  } else {
+  } else if (!enSerie) {
     cambiarTab('medicacion'); // toque en la notificación
   }
 }
@@ -2452,6 +2628,12 @@ function montarAjustesRecordatorios(cont) {
     const est = $('#rc-estado', cont);
     if (notif.permiso === 'denied') {
       est.appendChild(el('p', 'nota-aviso alerta', 'Activa las notificaciones de Mi Tensión en los ajustes de Android'));
+    } else if (faltaPermisoNotif() && horas.length) {
+      est.appendChild(el('p', 'nota-aviso alerta', TEXTO_SIN_PERMISO));
+      const b = el('button', 'btn secundario', 'Permitir notificaciones');
+      b.type = 'button';
+      b.addEventListener('click', async () => { await asegurarPermisoNotif(); await reprogramarTodo(); pintar(); });
+      est.appendChild(b);
     } else if (notif.permiso === 'granted' && notif.exactas !== 'granted') {
       est.appendChild(el('p', 'nota-aviso alerta', 'Las alarmas exactas no están permitidas: los recordatorios pueden retrasarse unos minutos.'));
       const b = el('button', 'btn secundario', 'Permitir alarmas exactas');
@@ -2466,9 +2648,9 @@ function montarAjustesRecordatorios(cont) {
 /* Interruptor "Recordarme" de cada medicamento */
 function montarInterruptorRecordar(cont, m) {
   if (!LN()) return;
-  const denegado = notif.permiso === 'denied';
+  const sinPermiso = faltaPermisoNotif();
   const lab = el('label', 'interruptor', `
-    <input type="checkbox" ${m.recordar && !denegado ? 'checked' : ''}>
+    <input type="checkbox" ${m.recordar && !sinPermiso ? 'checked' : ''}>
     <span>Recordarme (${m.horas.map(esc).join(', ')})</span>`);
   const chk = $('input', lab);
   chk.addEventListener('change', async () => {
@@ -2478,7 +2660,8 @@ function montarInterruptorRecordar(cont, m) {
     pintarMedicacion();
   });
   cont.appendChild(lab);
-  if (denegado && m.recordar) cont.appendChild(el('p', 'nota-aviso alerta', 'Activa las notificaciones de Mi Tensión en los ajustes de Android'));
+  if (sinPermiso && m.recordar) cont.appendChild(el('p', 'nota-aviso alerta', notif.permiso === 'denied'
+    ? 'Activa las notificaciones de Mi Tensión en los ajustes de Android' : TEXTO_SIN_PERMISO));
 }
 
 /* =====================================================================
@@ -2537,7 +2720,7 @@ async function dictar(ins) {
   if (fallo) console.warn(fallo);
   for (const f of frases) {
     const r = interpretarVoz(f);
-    if (r.sis != null && r.dia != null) {
+    if (!validar(r)) { // completo y dentro de los límites
       ins.sis.value = r.sis; ins.dia.value = r.dia; ins.pulso.value = r.pulso ?? '';
       toast(`He entendido ${r.sis}/${r.dia}${r.pulso != null ? ' · ' + r.pulso + ' ppm' : ''}. Revisa y pulsa Guardar.`, { duracion: 5000 });
       return; // sin guardar: el usuario revisa
@@ -2573,7 +2756,7 @@ function escucharVoz() {
 }
 
 /* Interpreta lo dictado: cifras ("135 85 70") o palabras ("ciento treinta y cinco ochenta y cinco setenta"),
-   con etiquetas opcionales "máxima/alta", "mínima/baja", "pulso" en cualquier orden. */
+   con etiquetas opcionales "máxima/alta", "mínima/baja", "pulso" en cualquier orden, delante o detrás del número. */
 const VOZ_NUMEROS = {
   un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9,
   diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17,
@@ -2589,19 +2772,23 @@ const VOZ_ETIQUETAS = {
 };
 
 function interpretarVoz(texto) {
-  const tokens = String(texto).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/\d+|[a-zñ]+/g) || [];
-  const numeros = []; // { valor, campo }
-  let actual = null, campoPend = null, decena = false, conY = false, cienExacto = false;
+  const tokens = String(texto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/\d+|[a-zñ]+/g) || [];
+  const partes = []; // en orden: { valor, campo } o { etiqueta, de } ("de": «120 de máxima»)
+  let actual = null, decena = false, conY = false, cienExacto = false, de = false;
   const cerrar = () => {
-    if (actual != null) { numeros.push({ valor: actual, campo: campoPend }); campoPend = null; }
+    if (actual != null) partes.push({ valor: actual, campo: null });
     actual = null; decena = false; conY = false; cienExacto = false;
   };
   for (const tok of tokens) {
-    if (/^\d+$/.test(tok)) { cerrar(); actual = Number(tok); cerrar(); continue; }
-    if (VOZ_ETIQUETAS[tok]) { cerrar(); campoPend = VOZ_ETIQUETAS[tok]; continue; }
-    if (tok === 'y') { if (actual != null && decena) conY = true; else cerrar(); continue; }
+    if (/^\d+$/.test(tok)) { cerrar(); partes.push({ valor: Number(tok), campo: null }); de = false; continue; }
+    if (VOZ_ETIQUETAS[tok]) { cerrar(); partes.push({ etiqueta: VOZ_ETIQUETAS[tok], de: de || tok === 'ppm' }); de = false; continue; }
+    if (tok === 'y') { if (actual != null && decena) conY = true; else cerrar(); de = false; continue; }
     const v = VOZ_NUMEROS[tok];
-    if (v == null) { cerrar(); continue; } // relleno: "sobre", "con", "la", "de", "tension"...
+    if (v == null) { // relleno: "sobre", "con", "la", "de", "tension"...
+      cerrar();
+      if (tok === 'de') de = true; else if (!['la', 'el', 'tension'].includes(tok)) de = false;
+      continue;
+    }
     const unir = actual != null && (
       (actual >= 100 && actual % 100 === 0 && v < 100 && !cienExacto && !conY) || // ciento + treinta
       (conY && decena && v < 10)                                                   // treinta + y + cinco
@@ -2610,16 +2797,33 @@ function interpretarVoz(texto) {
     decena = v >= 30 && v <= 90;
     cienExacto = tok === 'cien';
     conY = false;
+    de = false;
   }
   cerrar();
+
+  // Etiquetas detrás de su número («120 máxima 80 mínima») si la frase empieza por número y acaba en etiqueta
+  const numeros = partes.filter(p => p.valor != null);
+  const etiquetas = partes.filter(p => p.etiqueta);
+  const detras = partes.length > 0 && partes[0].valor != null && !!partes[partes.length - 1].etiqueta;
   const r = { sis: null, dia: null, pulso: null };
-  const usados = new Set();
-  numeros.forEach((n, i) => { if (n.campo && r[n.campo] == null) { r[n.campo] = n.valor; usados.add(i); } });
-  numeros.forEach((n, i) => {
-    if (usados.has(i)) return;
-    const libre = ['sis', 'dia', 'pulso'].find(c => r[c] == null);
-    if (libre) r[libre] = n.valor;
+  const asignar = (n, campo) => {
+    if (!n || n.valor == null || n.campo || r[campo] != null) return false;
+    n.campo = campo; r[campo] = n.valor;
+    return true;
+  };
+  partes.forEach((p, i) => {
+    if (!p.etiqueta) return;
+    // «130 85 pulso»: una etiqueta final suelta, sin su número, no se lleva la diastólica
+    if (!p.de && etiquetas.length === 1 && numeros.length === 2 && i === partes.length - 1) return;
+    const antes = partes[i - 1], despues = partes[i + 1];
+    if (p.de || detras) asignar(antes, p.etiqueta) || asignar(despues, p.etiqueta);
+    else asignar(despues, p.etiqueta) || asignar(antes, p.etiqueta);
   });
+  for (const n of numeros) {
+    if (n.campo) continue;
+    const libre = ['sis', 'dia', 'pulso'].find(c => r[c] == null);
+    if (libre) asignar(n, libre);
+  }
   return r;
 }
 
@@ -2673,6 +2877,20 @@ async function iniciar() {
   // puede cambiar de perfil, de pestaña o abrir el modo serie.
   await iniciarNotificaciones();
 }
+
+/* Al volver a la app puede ser otro día o haber cambiado los permisos en los ajustes de Android */
+let ultimoDia = isoDia(Date.now());
+async function alVolver() {
+  if (document.visibilityState !== 'visible' || !detallesRegistro) return;
+  const otroDia = isoDia(Date.now()) !== ultimoDia;
+  ultimoDia = isoDia(Date.now());
+  const antes = notif.permiso + notif.exactas;
+  await actualizarEstadoNotif();
+  if (LN() && (otroDia || antes !== notif.permiso + notif.exactas)) reprogramarTodo();
+  if (estado.tab === 'registrar') { pintarFechaRegistro(); aplicarMedicacionPorDefecto(); } // sin robar el foco
+  else if (otroDia || estado.tab === 'medicacion') pintarTab();
+}
+document.addEventListener('visibilitychange', () => { alVolver().catch(e => console.warn(e)); });
 
 /* ---------------------------------------------------------------------
    Versión web / PWA
