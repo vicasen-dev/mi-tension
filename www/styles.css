@@ -269,7 +269,7 @@ table.tabla { width: 100%; border-collapse: collapse; background: var(--superfic
   flex: none; display: flex; gap: 10px; padding: 10px 16px;
   background: var(--superficie); border-top: 1px solid var(--borde);
 }
-.barra-acciones .btn { margin: 0; }
+.barra-acciones .btn { margin: 0; flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; }
 
 /* ---------- v2: perfiles ---------- */
 .cabecera h1 { flex: none; }

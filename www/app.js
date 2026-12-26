@@ -1476,6 +1476,37 @@ function abrirAjustes() {
 /* ---------------------------------------------------------------------
    Archivos: guardar en caché y compartir
    --------------------------------------------------------------------- */
+const aBytes = b64 => Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+
+/* Guarda un PDF en el dispositivo con su nombre, sin pasar por otra app (WhatsApp, por ejemplo,
+   renombra los documentos que recibe). En iPhone no se ofrece: su menú de compartir ya guarda en Archivos. */
+const ES_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const PUEDE_GUARDAR = ES_NATIVO ? !!Plugins.Filesystem : !ES_IOS;
+
+async function guardarEnDispositivo(nombre, b64) {
+  if (!ES_NATIVO) {
+    descargar(nombre, new Blob([aBytes(b64)], { type: 'application/pdf' }));
+    toast(`Descargado: ${nombre}`, { duracion: 5000 });
+    return;
+  }
+  const { Filesystem } = Plugins;
+  const escribir = path => Filesystem.writeFile({ path, data: b64, directory: 'DOCUMENTS', recursive: true });
+  let final = nombre;
+  try {
+    await escribir(final);
+  } catch (e) {
+    if ((await Filesystem.checkPermissions()).publicStorage !== 'granted') {
+      toast('Sin permiso de almacenamiento no puedo guardar el informe. Puedes darlo en los ajustes de Android o usar «Compartir».', { aviso: true, duracion: 7000 });
+      return;
+    }
+    // Android no deja sobrescribir un archivo de una instalación anterior de la app: se guarda con otro nombre
+    console.warn(e);
+    final = nombre.replace(/\.pdf$/, `_${fmtHora(Date.now()).replace(':', '')}.pdf`);
+    await escribir(final);
+  }
+  toast(`Guardado en la carpeta Documentos: ${final}`, { duracion: 7000 });
+}
+
 async function guardarYCompartir(nombre, datos, { base64 = false, mime, titulo }) {
   const { Filesystem, Share } = Plugins;
   if (ES_NATIVO && Filesystem && Share) {
@@ -1491,7 +1522,7 @@ async function guardarYCompartir(nombre, datos, { base64 = false, mime, titulo }
   }
   // Web / PWA: menú de compartir del sistema si el navegador lo permite (Web Share con archivos)…
   const blob = base64
-    ? new Blob([Uint8Array.from(atob(datos), ch => ch.charCodeAt(0))], { type: mime })
+    ? new Blob([aBytes(datos)], { type: mime })
     : new Blob([datos], { type: mime });
   try {
     const archivo = new File([blob], nombre, { type: mime });
@@ -1503,7 +1534,10 @@ async function guardarYCompartir(nombre, datos, { base64 = false, mime, titulo }
     if (e && e.name === 'AbortError') return; // el usuario canceló
     console.warn('Web Share no disponible, se descarga el archivo', e);
   }
-  // …y si no, descarga directa
+  descargar(nombre, blob); // …y si no, descarga directa
+}
+
+function descargar(nombre, blob) {
   const a = el('a');
   a.href = URL.createObjectURL(blob);
   a.download = nombre;
@@ -1804,10 +1838,19 @@ function abrirVistaPrevia(informe) {
   const barra = el('div', 'barra-acciones');
   barra.innerHTML = `
     <button type="button" class="btn secundario" id="previa-cerrar">Cerrar</button>
+    ${PUEDE_GUARDAR ? '<button type="button" class="btn secundario" id="previa-guardar">Guardar</button>' : ''}
     <button type="button" class="btn primario" id="previa-compartir">Compartir</button>`;
   vista.el.appendChild(barra);
 
   $('#previa-cerrar', barra).addEventListener('click', () => vista.cerrar());
+  if (PUEDE_GUARDAR) $('#previa-guardar', barra).addEventListener('click', unaVez(async () => {
+    try {
+      await guardarEnDispositivo(informe.nombre, informe.b64);
+    } catch (e) {
+      console.error(e);
+      toast('No se ha podido guardar el PDF. Prueba con «Compartir».', { aviso: true });
+    }
+  }));
   $('#previa-compartir', barra).addEventListener('click', async () => {
     try {
       await guardarYCompartir(informe.nombre, informe.b64, { base64: true, mime: 'application/pdf', titulo: informe.titulo });
