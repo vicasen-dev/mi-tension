@@ -74,6 +74,14 @@ main {
 .pestana { display: none; }
 .pestana.activa { display: block; }
 
+/* Aviso de versión nueva (solo web) */
+.version-nueva {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px;
+  background: var(--superficie); border: 1px solid var(--primario); border-radius: var(--radio); font-size: 16px;
+}
+.version-nueva span { flex: 1; }
+.version-nueva .btn { width: auto; min-height: 44px; padding: 8px 14px; font-size: 16px; }
+
 /* ---------- Barra inferior ---------- */
 .barra-inferior {
   position: fixed; inset: auto 0 0 0; z-index: 10;

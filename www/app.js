@@ -2964,6 +2964,21 @@ document.addEventListener('visibilitychange', () => { alVolver().catch(e => cons
 /* ---------------------------------------------------------------------
    Versión web / PWA
    --------------------------------------------------------------------- */
+/* Aviso de versión nueva. Va dentro de la página, no encima: una serie o una edición abiertas lo tapan,
+   y solo se recarga cuando el usuario lo pide. */
+function avisarVersionNueva() {
+  if ($('#version-nueva')) return;
+  const aviso = el('div', 'version-nueva', '<span>Hay una versión nueva de Mi Tensión.</span><button type="button" class="btn primario">Actualizar</button>');
+  aviso.id = 'version-nueva';
+  aviso.setAttribute('role', 'status');
+  $('button', aviso).addEventListener('click', async () => {
+    const aMedias = ['#in-sis', '#in-dia', '#in-pulso', '#detalles-registro textarea'].some(s => $(s)?.value.trim());
+    if (aMedias && !(await confirmar('Tienes una medición sin guardar', 'Si actualizas ahora, se perderá lo que has escrito.', 'Actualizar'))) return;
+    location.reload();
+  });
+  $('#contenido').prepend(aviso);
+}
+
 function iniciarWeb() {
   // Botón atrás del navegador / gesto atrás de Android en la PWA instalada:
   // una entrada "guardia" en el historial permite interceptarlo igual que en la app nativa.
@@ -2980,7 +2995,14 @@ function iniciarWeb() {
   // Service worker (necesita https o localhost)
   if ('serviceWorker' in navigator && window.isSecureContext) {
     // updateViaCache 'none': comprobar siempre sw.js y version.js en la red al buscar actualizaciones
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => console.warn('Service worker no registrado', e));
+    // Si ya había uno al abrir y otro toma el control, la página abierta es de la versión anterior
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', avisarVersionNueva);
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // La app puede seguir abierta días: buscar versión nueva también al volver a ella
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {}); // sin conexión: nada
+      });
+    }).catch(e => console.warn('Service worker no registrado', e));
   }
 
   // Pedir almacenamiento persistente para que el navegador no borre IndexedDB

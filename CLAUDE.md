@@ -26,6 +26,7 @@ En local el service worker también se registra (localhost) y responde primero d
 - **Todo cambio en `www/` exige subir la versión**; si no, los móviles con la PWA instalada siguen con los archivos antiguos.
 - Un push a `main` que toque `www/` **publica la PWA automáticamente** (`pages.yml`).
 - `android.yml` lanzado a mano genera el AAB/APK firmado para Play y falla si falta algún secreto `ANDROID_*`. En push a `main` que toque `android/`, `package.json` o `capacitor.config.json` se ejecuta también, y compila sin firmar si faltan los secretos. Un cambio solo en `www/` no lo dispara: para llevarlo a Play hay que lanzarlo a mano.
+- En la web, `avisarVersionNueva()` ofrece recargar cuando un service worker nuevo toma el control; no recargues la página sin que el usuario lo pida.
 - Un archivo nuevo que la app necesite sin conexión debe añadirse a `ARCHIVOS` en `www/sw.js`.
 
 ## Arquitectura
