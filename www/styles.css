@@ -342,6 +342,7 @@ table.tabla { width: 100%; border-collapse: collapse; background: var(--superfic
   .estado.tomada { background: #1f4a2b; color: #bde8c8; }
   .estado.pendiente { background: #4d3a0a; color: #ffe1a1; }
   .nota-aviso.alerta { color: #ffcf70; }
+  .btn.peligro-lleno { color: #2b0805; }
 }
 
 /* ---------- v2: voz ---------- */

@@ -345,6 +345,10 @@ function quitarDePila(entrada) {
   const i = pila.indexOf(entrada);
   if (i >= 0) pila.splice(i, 1);
 }
+/* Cierra lo que haya abierto encima de las pestañas, salvo una edición a medias (y lo que tenga debajo) */
+function cerrarCapas() {
+  while (pila.length && !pila[pila.length - 1].edicion) pila[pila.length - 1].cerrar();
+}
 
 /* ---------------------------------------------------------------------
    Toasts
@@ -367,7 +371,7 @@ function toast(mensaje, { color = null, aviso = false, duracion = 3200 } = {}) {
    Modales propios (nada de alert/confirm nativos)
    --------------------------------------------------------------------- */
 /* alMontar(cerrar): permite que el contenido cierre el modal con un valor */
-function modal({ titulo, texto, contenido, botones, alMontar }) {
+function modal({ titulo, texto, contenido, botones, alMontar, edicion = false }) {
   return new Promise(resolver => {
     const fondo = el('div', 'modal-fondo');
     const caja = el('div', 'modal');
@@ -378,6 +382,7 @@ function modal({ titulo, texto, contenido, botones, alMontar }) {
     if (contenido) caja.appendChild(contenido);
     const fila = el('div', 'fila-btns');
     const entrada = {
+      edicion,
       cerrar(valor = null) {
         fondo.remove();
         quitarDePila(entrada);
@@ -418,7 +423,8 @@ function confirmar(titulo, texto, textoOk = 'Aceptar', peligro = false) {
 /* ---------------------------------------------------------------------
    Vistas a pantalla completa (ajustes, detalle, edición, serie)
    --------------------------------------------------------------------- */
-function crearVista(titulo, { alAtras, alCerrar } = {}) {
+/* edicion: tiene cambios sin guardar que cerrarCapas() no debe descartar */
+function crearVista(titulo, { alAtras, alCerrar, edicion = false } = {}) {
   const v = el('section', 'vista');
   v.setAttribute('role', 'dialog');
   v.setAttribute('aria-label', titulo);
@@ -432,7 +438,9 @@ function crearVista(titulo, { alAtras, alCerrar } = {}) {
   const cuerpo = el('div', 'vista-cuerpo');
   v.append(cab, cuerpo);
   $('#capa-vistas').appendChild(v);
+  if (document.activeElement) document.activeElement.blur(); // el teclado no debe seguir en un campo tapado
   const entrada = {
+    edicion,
     alAtras: alAtras || null,
     cerrar() { v.remove(); quitarDePila(entrada); if (alCerrar) alCerrar(); }
   };
@@ -619,7 +627,8 @@ function pintarTab(tab = estado.tab) {
   if (tab === 'medicacion') return pintarMedicacion();
   if (tab === 'registrar') {
     aplicarMedicacionPorDefecto();
-    setTimeout(() => $('#in-sis').focus(), 50);
+    // Sin robar el foco (ni abrir el teclado) detrás de una vista o un modal
+    setTimeout(() => { if (!pila.length) $('#in-sis').focus(); }, 50);
   }
 }
 
@@ -721,6 +730,7 @@ async function editarPerfil(p) {
   const r = await modal({
     titulo: p ? 'Editar perfil' : 'Nuevo perfil',
     contenido: cont,
+    edicion: true,
     botones: [
       { texto: 'Cancelar', clase: 'secundario', valor: null },
       { texto: 'Guardar', clase: 'primario', valor: () => {
@@ -904,7 +914,9 @@ let wakeLock = null;
 async function pedirWakeLock() {
   try {
     if ('wakeLock' in navigator && document.visibilityState === 'visible') {
-      wakeLock = await navigator.wakeLock.request('screen');
+      const nuevo = await navigator.wakeLock.request('screen');
+      if (estado.cuentaActiva) wakeLock = nuevo;
+      else await nuevo.release(); // la cuenta terminó mientras se concedía
     }
   } catch (_) { wakeLock = null; }
 }
@@ -1155,7 +1167,7 @@ function abrirDetalle(id) {
 }
 
 function abrirEdicion(m, alGuardar) {
-  const vista = crearVista('Editar medición');
+  const vista = crearVista('Editar medición', { edicion: true });
   const esSerie = !!(m.lecturas && m.lecturas.length);
   vista.cuerpo.innerHTML = `
     <div class="grupo">
@@ -1179,7 +1191,9 @@ function abrirEdicion(m, alGuardar) {
   const det = crearDetalles($('#ed-detalles', vista.cuerpo), m);
   $('#ed-cancelar', vista.cuerpo).addEventListener('click', () => vista.cerrar());
   $('#ed-guardar', vista.cuerpo).addEventListener('click', async () => {
-    const ts = deInputLocal($('#ed-fecha', vista.cuerpo).value);
+    const fecha = $('#ed-fecha', vista.cuerpo).value;
+    // El campo no tiene segundos: si no se ha tocado, se conserva la hora exacta (y el orden)
+    const ts = fecha === aInputLocal(m.ts) ? m.ts : deInputLocal(fecha);
     if (ts == null) { toast('Fecha no válida.', { aviso: true }); return; }
     if (esFutura(ts)) { toast(TEXTO_FUTURA, { aviso: true, duracion: 4500 }); return; }
     let valores = { sis: m.sis, dia: m.dia, pulso: m.pulso };
@@ -2251,7 +2265,10 @@ async function pintarMedicacion() {
     const boton = (texto, clase, fn) => {
       const b = el('button', 'btn ' + clase, esc(texto));
       b.type = 'button';
-      b.addEventListener('click', async () => { b.disabled = true; await fn(); pintarMedicacion(); });
+      b.addEventListener('click', async () => {
+        $$('button', acc).forEach(x => { x.disabled = true; }); // solo una respuesta por dosis
+        try { await fn(); } finally { pintarMedicacion(); }
+      });
       acc.appendChild(b);
     };
     if (t) {
@@ -2341,7 +2358,7 @@ function tarjetaMedicamento(m) {
 }
 
 function editarMedicamento(m) {
-  const vista = crearVista(m ? 'Editar medicamento' : 'Nuevo medicamento');
+  const vista = crearVista(m ? 'Editar medicamento' : 'Nuevo medicamento', { edicion: true });
   const horas = m ? [...m.horas] : ['08:00'];
   const perfilId = perfilActivoId();
   vista.cuerpo.innerHTML = `
@@ -2572,6 +2589,8 @@ async function alAccionNotificacion({ actionId, notification }) {
   const x = (notification && notification.extra) || {};
   // Con una serie en curso no se cambia de perfil ni de pestaña
   const enSerie = estado.enSerie;
+  // Una vista abierta taparía la pestaña y, como Ajustes, podría ser de otro perfil
+  if (!enSerie) cerrarCapas();
   if (!enSerie && x.perfilId && perfiles.some(p => p.id === x.perfilId) && x.perfilId !== perfilActivoId()) await cambiarPerfil(x.perfilId);
 
   if (x.tipo === 'medicion') {
@@ -2711,7 +2730,7 @@ function montarInterruptorRecordar(cont, m) {
    4) ENTRADA POR VOZ
    Android: @capacitor-community/speech-recognition. Web/PWA: Web Speech API del navegador.
    ===================================================================== */
-const voz = { motor: null }; // 'nativo' | 'web' | null (sin micrófono)
+const voz = { motor: null, escuchando: false }; // motor: 'nativo' | 'web' | null (sin micrófono)
 const WebSR = () => window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
 async function iniciarVoz() {
@@ -2731,11 +2750,14 @@ function ponerMic(form, ins) {
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg>
       Dictar
     </button>`);
-  $('button', fila).addEventListener('click', () => dictar(ins));
+  $('button', fila).addEventListener('click', () => {
+    if (!voz.escuchando) dictar(ins).catch(e => console.warn(e)).finally(() => { voz.escuchando = false; });
+  });
   form.prepend(fila);
 }
 
 async function dictar(ins) {
+  voz.escuchando = true; // un doble toque abriría dos escuchas
   if (voz.motor === 'nativo') {
     const SR = Plugins.SpeechRecognition;
     let p = await SR.checkPermissions();
@@ -2753,7 +2775,11 @@ async function dictar(ins) {
   // El modal se cierra al terminar, con Cancelar o con el botón atrás (que cancela la escucha)
   modal({ titulo: 'Escuchando…', contenido: cont, alMontar: c => { cerrarModal = c; },
     botones: [{ texto: 'Cancelar', clase: 'secundario', valor: null }] })
-    .then(() => { if (!terminado) escucha.cancelar(); });
+    .then(() => {
+      if (terminado) return;
+      escucha.cancelar();
+      voz.escuchando = false; // el plugin puede no responder tras cancelar
+    });
   let frases = [];
   let fallo = null;
   try { frases = await escucha.promesa; } catch (e) { fallo = e; }

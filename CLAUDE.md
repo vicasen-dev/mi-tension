@@ -50,7 +50,7 @@ Toda la lógica está en `www/app.js` (script clásico, sin módulos ni imports)
 
 **Interfaz.** Cada pestaña se repinta entera desde la base de datos con su `pintar*()` (despachadas por `pintarTab()`); no hay estado reactivo. `alVolver()` refresca al volver a la app, que puede ser otro día.
 - Los guardados que crean registros se envuelven en `unaVez()` para que un doble toque no los duplique.
-- Usa `modal()`, `confirmar()`, `crearVista()` y `toast()`, no `alert`/`confirm`. Modales y vistas se registran en `pila`, de la que depende el botón atrás en ambas plataformas. En `modal()`, un botón cuya función `valor` devuelve `undefined` deja el modal abierto.
+- Usa `modal()`, `confirmar()`, `crearVista()` y `toast()`, no `alert`/`confirm`. Modales y vistas se registran en `pila`, de la que depende el botón atrás en ambas plataformas. En `modal()`, un botón cuya función `valor` devuelve `undefined` deja el modal abierto. Las que tengan cambios sin guardar llevan `edicion: true`: `cerrarCapas()` cierra las demás al tocar una notificación.
 - El HTML se monta con plantillas e `innerHTML`: pasa por `esc()` cualquier texto del usuario.
 - Los colores son variables CSS con variante oscura mediante `prefers-color-scheme`.
 
