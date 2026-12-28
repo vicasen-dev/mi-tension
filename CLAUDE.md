@@ -25,7 +25,7 @@ En local el service worker también se registra (localhost) y responde primero d
 - `www/version.js` es la única fuente de la versión. De ella salen el nombre de la caché del service worker, el texto de Ajustes y `versionName`/`versionCode` de Android (`mayor*10000 + menor*100 + parche`; `build.gradle` la lee con una expresión regular, así que conserva el formato `APP_VERSION = 'x.y.z'`).
 - **Todo cambio en `www/` exige subir la versión**; si no, los móviles con la PWA instalada siguen con los archivos antiguos.
 - Un push a `main` que toque `www/` **publica la PWA automáticamente** (`pages.yml`).
-- `android.yml` lanzado a mano genera el AAB/APK firmado para Play y falla si falta algún secreto `ANDROID_*`. En push a `main` que toque `android/`, `package.json` o `capacitor.config.json` se ejecuta también, y compila sin firmar si faltan los secretos.
+- `android.yml` lanzado a mano genera el AAB/APK firmado para Play y falla si falta algún secreto `ANDROID_*`. En push a `main` que toque `android/`, `package.json` o `capacitor.config.json` se ejecuta también, y compila sin firmar si faltan los secretos. Un cambio solo en `www/` no lo dispara: para llevarlo a Play hay que lanzarlo a mano.
 - Un archivo nuevo que la app necesite sin conexión debe añadirse a `ARCHIVOS` en `www/sw.js`.
 
 ## Arquitectura
@@ -39,7 +39,9 @@ Toda la lógica está en `www/app.js` (script clásico, sin módulos ni imports)
 - `cfg` y `perfiles` son copias en memoria: escribe los ajustes con `ajustes.set()` y llama a `cargarPerfiles()` después de modificar perfiles.
 - La guía de clasificación (ESH/AHA) pertenece al perfil, no a los ajustes globales. Los umbrales están en `GUIAS`.
 - Un cambio de esquema implica subir `DB_VERSION` y añadir un bloque `if (vieja < N)` en `abrirDB()`, con la migración dentro de la misma transacción: los usuarios solo tienen sus datos en el dispositivo.
-- Un campo nuevo en un registro debe añadirse también a su función `normalizar*()`, o se perderá al importar una copia JSON. La importación fusiona por `id` y gana el `actualizado` más reciente, así que actualiza ese campo en cada edición. Debe seguir aceptando copias v1 y v2.
+- Un campo nuevo en un registro debe añadirse también a su función `normalizar*()`, o se perderá al importar una copia JSON. La importación fusiona mediciones, medicamentos y tomas por `id` y gana el `actualizado` más reciente, así que actualiza ese campo en cada edición; los perfiles que ya existen no se tocan. Debe seguir aceptando copias v1 y v2.
+- Un ajuste nuevo va en `AJUSTES_DEF` y, para que se restaure desde una copia, también en `validos` de `restaurarAjustes()` (solo se aplica en una instalación sin estrenar).
+- Un almacén nuevo debe añadirse además a `db.clear()`, `exportarJSON()` e `importarJSON()`.
 
 **Medicación.** No compares tomas y dosis por hora o fecha a mano:
 - `diaToma()` da el día al que pertenece una toma (`dia`), que puede no coincidir con el de `ts` si se marcó pasada la medianoche.
@@ -56,8 +58,8 @@ Toda la lógica está en `www/app.js` (script clásico, sin módulos ni imports)
 
 **Informe PDF.** `svgGrafica()` dibuja tanto la gráfica de pantalla como la del PDF, con paletas distintas; la del PDF necesita colores literales porque el SVG se convierte en imagen, donde las variables CSS no se resuelven. Todo texto enviado a jsPDF pasa por `pdfTxt()` (las fuentes estándar solo cubren WinAnsi). La vista previa usa pdf.js, cargado bajo demanda.
 
-**Dependencias en `www/vendor/`.** Son copias manuales: actualizar `package.json` no las cambia. jsPDF viene de `node_modules/jspdf/dist/jspdf.umd.min.js` y pdf.js de `node_modules/pdfjs-dist/legacy/build/*.min.mjs`, renombrados a `.js`.
+**Dependencias en `www/vendor/`.** Son copias manuales: actualizar `package.json` no las cambia. jsPDF viene de `node_modules/jspdf/dist/jspdf.umd.min.js` y pdf.js de `node_modules/pdfjs-dist/legacy/build/*.min.mjs`, renombrados a `.js`; sus fuentes, de `node_modules/pdfjs-dist/standard_fonts/`.
 
 ## Límite del producto
 
-La app registra mediciones y no da diagnósticos. Conserva el aviso legal (`TEXTO_LEGAL`) y no añadas textos que interpreten los valores como consejo médico. Si cambia el tratamiento de datos o los permisos, revisa `www/privacidad.html`.
+La app registra mediciones y no da diagnósticos. Conserva el aviso legal (`TEXTO_LEGAL`) y no añadas textos que interpreten los valores como consejo médico. Si cambia el tratamiento de datos o los permisos, revisa `www/privacidad.html` y los textos de la ficha de Play (`play/ficha-play.md`).
